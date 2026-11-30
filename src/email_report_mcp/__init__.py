@@ -22,6 +22,8 @@ def main() -> None:
     imp.add_argument("--source", default="json-import")
     emp = sub.add_parser("import-employees", help="Nạp nhân viên từ CSV: email,name,department")
     emp.add_argument("file")
+    rst = sub.add_parser("reset-password", help="Đặt lại mật khẩu đăng nhập trang web (vd khi admin quên mật khẩu)")
+    rst.add_argument("username", nargs="?", default="admin")
     args = parser.parse_args()
 
     if args.cmd == "gen-key":
@@ -31,6 +33,22 @@ def main() -> None:
     from . import db
 
     db.init_db()
+
+    if args.cmd == "reset-password":
+        from getpass import getpass
+
+        from . import users
+
+        tty = sys.stdin.isatty()
+        pw = getpass("Mật khẩu mới: ") if tty else sys.stdin.readline().rstrip("\r\n")
+        if tty and getpass("Nhập lại: ") != pw:
+            sys.exit("Hai lần nhập không khớp")
+        try:
+            users.reset_password(args.username, pw)
+        except ValueError as e:
+            sys.exit(str(e))
+        print(f"Đã đặt lại mật khẩu cho '{args.username}'. Mọi phiên đăng nhập cũ đã hết hiệu lực.")
+        return
 
     if args.cmd == "import-json":
         from . import ingest

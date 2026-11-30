@@ -3,6 +3,7 @@
 
 const $ = (sel, root = document) => root.querySelector(sel);
 const state = { me: null, overview: null, cats: [] };
+const isAdmin = () => !!state.me && state.me.role === "admin";
 const STATUS_LABEL = { kept: "Đã lưu", pending: "Chờ duyệt", discarded: "Đã loại" };
 const STATUS_BADGE = { kept: "ok", pending: "warn", discarded: "danger" };
 
@@ -66,6 +67,7 @@ function fail(e) {
   toast(e.message || String(e), true);
 }
 
+const initials = (name) => (name || "?").trim().split(/\s+/).slice(-2).map((w) => w[0]).join("").toUpperCase();
 const pad = (n) => String(n).padStart(2, "0");
 function fmtDate(iso) {
   if (!iso) return "";
@@ -161,7 +163,7 @@ function openModal({ title, body, footer, wide }) {
       h("h1", {}, title),
       h("button", { class: "btn ghost sm", type: "button", "aria-label": "Đóng", onclick: closeModal }, "✕")),
     h("div", { class: "modal-body" }, body),
-    footer ? h("div", { class: "modal-foot" }, footer) : null,
+    footer ? h("div", { class: "modal-foot" }, footer) : "",
   );
   modal.style.width = wide ? "min(920px, calc(100vw - 32px))" : "";
   if (!modal.open) modal.showModal();
@@ -192,7 +194,14 @@ function showLogin() {
   closeModal();
   $("#app").hidden = true;
   $("#login").hidden = false;
-  $("#login-form").password.focus();
+  $("#view").replaceChildren(); // không để lại dữ liệu của tài khoản trước
+  state.overview = null;
+  Object.assign(reportFilter, { q: "", date_from: "", date_to: "", employee: "", source: "", status: "kept", category: "", offset: 0 });
+  Object.assign(replyFilter, { q: "", conversation_id: "", status: "", asker: "", date_from: "", date_to: "", offset: 0 });
+  Object.assign(empFilter, { q: "", show_inactive: true });
+  const f = $("#login-form").elements;
+  f.namedItem("password").value = "";
+  f.namedItem(f.namedItem("username").value ? "password" : "username").focus();
 }
 
 $("#login-form").addEventListener("submit", async (e) => {
@@ -202,7 +211,7 @@ $("#login-form").addEventListener("submit", async (e) => {
   err.hidden = true;
   f.querySelector("button").disabled = true;
   try {
-    await api("POST", "/api/login", { password: f.password.value });
+    await api("POST", "/api/login", { username: f.elements.namedItem("username").value, password: f.elements.namedItem("password").value });
     f.reset();
     await boot();
   } catch (ex) {
@@ -218,13 +227,50 @@ $("#logout").addEventListener("click", async () => {
   showLogin();
 });
 
+$("#change-password").addEventListener("click", () => {
+  setNav(false);
+  const pwInput = (name, label, autocomplete, extra = {}) => h("label", { class: "full" }, label,
+    h("input", { type: "password", name, autocomplete, required: true, maxLength: 128, ...extra }));
+  const err = h("p", { class: "error full", role: "alert", hidden: true });
+  const form = h("form", { class: "form-grid", id: "pw-form" },
+    // Để trình quản lý mật khẩu biết đang đổi cho tài khoản nào
+    h("input", { type: "text", name: "username", autocomplete: "username", value: state.me.username, hidden: true, readOnly: true }),
+    pwInput("current", "Mật khẩu hiện tại *", "current-password"),
+    pwInput("next", "Mật khẩu mới * (ít nhất 8 ký tự)", "new-password", { minLength: 8 }),
+    pwInput("again", "Nhập lại mật khẩu mới *", "new-password", { minLength: 8 }),
+    h("p", { class: "muted small full" }, "Các máy khác đang đăng nhập tài khoản này sẽ bị đăng xuất."),
+    err);
+  const save = h("button", { class: "btn primary", type: "submit", form: "pw-form" }, "Đổi mật khẩu");
+  const showErr = (msg) => { err.textContent = msg; err.hidden = false; };
+  form.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    err.hidden = true;
+    const v = Object.fromEntries(new FormData(form));
+    if (v.next !== v.again) return showErr("Hai lần nhập mật khẩu mới không khớp.");
+    save.disabled = true;
+    try {
+      await api("POST", "/api/account/password", { current_password: v.current, new_password: v.next });
+      closeModal();
+      toast("Đã đổi mật khẩu");
+    } catch (ex) { if (ex.status !== 401) showErr(ex.message); } finally { save.disabled = false; }
+  });
+  openModal({
+    title: `Đổi mật khẩu — ${state.me.username}`,
+    body: form,
+    footer: [h("button", { class: "btn", type: "button", onclick: closeModal }, "Huỷ"), save],
+  });
+  setTimeout(() => form.elements.namedItem("current").focus(), 50);
+});
+
 /* ------------------------------------------------------------------ */
 /* Định tuyến                                                          */
 /* ------------------------------------------------------------------ */
 const views = {
   overview: viewOverview, pending: viewPending, reports: viewReports, employees: viewEmployees,
   rules: viewRules, imports: viewImports, replies: viewReplies, zalo: viewZalo,
+  users: viewUsers, guide: viewGuide,
 };
+const ADMIN_VIEWS = ["users"]; // còn lại mọi tài khoản đều vào được
 
 function setNav(open) {
   $("#app").classList.toggle("nav-open", open);
@@ -235,15 +281,16 @@ $("#scrim").addEventListener("click", () => setNav(false));
 document.addEventListener("keydown", (e) => { if (e.key === "Escape") setNav(false); });
 
 function route() {
-  const name = (location.hash.match(/^#\/(\w+)/) || [])[1] || "overview";
-  const fn = views[name] || viewOverview;
+  let name = (location.hash.match(/^#\/(\w+)/) || [])[1];
+  if (!Object.hasOwn(views, name || "") || (ADMIN_VIEWS.includes(name) && !isAdmin())) name = "overview";
+  const fn = views[name];
   setNav(false);
   for (const a of document.querySelectorAll("#tabs a")) {
     const on = a.dataset.view === name;
     a.classList.toggle("active", on);
     if (on) a.setAttribute("aria-current", "page"); else a.removeAttribute("aria-current");
   }
-  const label = document.querySelector(`#tabs a[data-view="${views[name] ? name : "overview"}"] span`);
+  const label = document.querySelector(`#tabs a[data-view="${name}"] span`);
   document.title = `${label ? label.textContent : "Tổng quan"} · Trợ lý TLC`;
   window.scrollTo(0, 0);
   const root = $("#view");
@@ -257,10 +304,15 @@ async function boot() {
     state.me = await api("GET", "/api/me");
   } catch (e) {
     if (e.status !== 401) fail(e);
-    const hint = $("#login-hint");
-    hint.textContent = "Đăng nhập để quản lý dữ liệu.";
     return;
   }
+  const me = state.me;
+  for (const el of document.querySelectorAll("[data-admin]")) el.hidden = !isAdmin();
+  $("#account-name").textContent = me.name || me.username;
+  $("#account-name").title = me.username;
+  $("#account-role").textContent = isAdmin() ? "Quản trị viên" : "Người dùng";
+  $("#account-avatar").textContent = initials(me.name || me.username);
+  $("#change-password").hidden = !me.can_change_password;
   $("#login").hidden = true;
   $("#app").hidden = false;
   $("#today-label").textContent = `Hôm nay ${fmtDate(state.me.today)}`;
@@ -365,7 +417,6 @@ async function viewOverview(root) {
   const subsBox = h("div", { class: "panel panel-pad", id: "subs" });
   const dateInput = h("input", { type: "date", value: today, max: today, onchange: () => loadSubs(dateInput.value) });
   dateInput.style.width = "auto";
-  const initials = (name) => (name || "?").trim().split(/\s+/).slice(-2).map((w) => w[0]).join("").toUpperCase();
 
   async function loadSubs(day) {
     const s = day === today ? todaySubs : await api("GET", "/api/submissions" + qs({ date: day }));
@@ -1334,4 +1385,196 @@ async function deleteConversation(c, onDone) {
     toast("Đã xoá hội thoại");
     onDone && onDone();
   } catch (e) { fail(e); }
+}
+
+/* ------------------------------------------------------------------ */
+/* TÀI KHOẢN (chỉ admin)                                               */
+/* ------------------------------------------------------------------ */
+async function viewUsers(root) {
+  const tableBox = h("div", { class: "table-wrap" });
+  root.append(
+    h("div", { class: "page-head" }, h("h1", {}, "Tài khoản"),
+      h("div", { class: "actions" }, h("button", { class: "btn primary", type: "button", onclick: () => userForm(null, load) }, "+ Thêm tài khoản"))),
+    h("p", { class: "muted" }, "Người dùng đăng nhập cùng trang với quản trị viên và dùng được mọi chức năng, trừ trang Tài khoản này."),
+    h("div", { class: "panel" }, tableBox));
+
+  async function load() {
+    let list;
+    try { list = await api("GET", "/api/users"); } catch (e) { return fail(e); }
+    tableBox.replaceChildren(h("table", {},
+      h("thead", {}, h("tr", {}, h("th", {}, "Họ tên"), h("th", {}, "Tên đăng nhập"), h("th", {}, "Vai trò"),
+        h("th", {}, "Đăng nhập gần nhất"), h("th", {}, "Trạng thái"), h("th", {}))),
+      h("tbody", {}, list.map((u) => {
+        const admin = u.role === "admin";
+        return h("tr", {},
+          h("td", {}, h("strong", {}, u.name)),
+          h("td", { class: "mono" }, u.username),
+          h("td", {}, h("span", { class: "badge " + (admin ? "primary" : "") }, admin ? "Quản trị viên" : "Người dùng")),
+          h("td", { class: "nowrap muted" }, u.last_login_at ? fmtDateTime(u.last_login_at) : "Chưa đăng nhập"),
+          h("td", {}, h("label", { class: "check-label" },
+            !admin && h("input", { type: "checkbox", checked: !!u.active, onchange: async (ev) => {
+              try {
+                await api("PUT", `/api/users/${u.id}`, { active: ev.target.checked });
+                toast(ev.target.checked ? `Đã mở khoá ${u.username}` : `Đã khoá ${u.username}`);
+                load();
+              } catch (ex) { ev.target.checked = !ev.target.checked; fail(ex); }
+            } }),
+            h("span", { class: "badge " + (u.active ? "ok" : "danger") }, u.active ? "Hoạt động" : "Đã khoá"))),
+          h("td", { class: "actions" },
+            !admin && h("button", { class: "btn sm", type: "button", onclick: () => userForm(u, load) }, "Sửa"),
+            !admin && h("button", { class: "btn danger sm", type: "button", onclick: async () => {
+              if (!(await confirmBox("Xoá tài khoản", `Xoá tài khoản ${u.username} (${u.name})? Người này sẽ bị đăng xuất ngay. Dữ liệu email, Zalo không bị ảnh hưởng.`))) return;
+              try { await api("DELETE", `/api/users/${u.id}`); toast("Đã xoá tài khoản"); load(); } catch (ex) { fail(ex); }
+            } }, "Xoá")));
+      }))));
+  }
+  await load();
+}
+
+function userForm(u, onSaved) {
+  const isEdit = !!u;
+  const v = u || {};
+  const pw = h("input", { type: "password", name: "password", autocomplete: "new-password", minLength: 8, maxLength: 128, required: !isEdit });
+  const err = h("p", { class: "error full", role: "alert", hidden: true });
+  const form = h("form", { class: "form-grid", id: "user-form" },
+    h("label", { class: "full" }, "Họ tên *", h("input", { name: "name", required: true, maxLength: 100, autocomplete: "off", value: v.name || "" })),
+    h("label", { class: "full" }, "Tên đăng nhập *",
+      h("input", { name: "username", required: true, minLength: 3, maxLength: 64, autocomplete: "off", autocapitalize: "none", spellcheck: false,
+        value: v.username || "", disabled: isEdit, placeholder: "vd: an.nguyen" }),
+      h("span", { class: "muted small" }, isEdit ? "Không đổi được tên đăng nhập." : "Chữ không dấu, số và . _ - @ ; không phân biệt hoa thường.")),
+    h("label", { class: "full" }, isEdit ? "Đặt lại mật khẩu (để trống = giữ nguyên)" : "Mật khẩu ban đầu * (ít nhất 8 ký tự)", pw,
+      isEdit ? h("span", { class: "muted small" }, "Ít nhất 8 ký tự. Đặt lại xong, người này bị đăng xuất khỏi mọi máy.") : null),
+    h("label", { class: "check-label full" }, h("input", { type: "checkbox", onchange: (e) => { pw.type = e.target.checked ? "text" : "password"; } }), "Hiện mật khẩu"),
+    err);
+  const save = h("button", { class: "btn primary", type: "submit", form: "user-form" }, isEdit ? "Lưu" : "Tạo tài khoản");
+  form.addEventListener("submit", async (ev) => {
+    ev.preventDefault();
+    err.hidden = true;
+    const el = (n) => form.elements.namedItem(n);
+    const payload = { name: el("name").value };
+    if (pw.value) payload.password = pw.value;
+    if (!isEdit) payload.username = el("username").value;
+    save.disabled = true;
+    try {
+      if (isEdit) await api("PUT", `/api/users/${u.id}`, payload);
+      else await api("POST", "/api/users", payload);
+      toast(isEdit ? "Đã lưu tài khoản" : "Đã tạo tài khoản");
+      closeModal();
+      onSaved && onSaved();
+    } catch (ex) { err.textContent = ex.message; err.hidden = false; } finally { save.disabled = false; }
+  });
+  openModal({
+    title: isEdit ? "Sửa tài khoản" : "Thêm tài khoản",
+    body: form,
+    footer: [h("button", { class: "btn", type: "button", onclick: closeModal }, "Huỷ"), save],
+  });
+  setTimeout(() => form.elements.namedItem("name").focus(), 50);
+}
+
+/* ------------------------------------------------------------------ */
+/* HƯỚNG DẪN SỬ DỤNG                                                   */
+/* ------------------------------------------------------------------ */
+async function viewGuide(root) {
+  const data = await api("GET", "/api/guide");
+
+  // Đánh số chương / mục theo những gì vai trò này thấy
+  const num = {};
+  data.chapters.forEach((ch, i) => {
+    num[ch.id] = String(i + 1);
+    (ch.sections || []).forEach((s, j) => { num[s.id] = `${i + 1}.${j + 1}`; });
+  });
+  const goTo = (id) => (e) => {
+    e.preventDefault();
+    document.getElementById("g-" + id).scrollIntoView({ behavior: "smooth", block: "start" });
+  };
+  /** **đậm**, [[mục]], [chữ](#/trang) -> phần tử DOM */
+  const inline = (text) => text.split(/(\*\*[^*]+\*\*|\[\[[\w-]+\]\]|\[[^\]]+\]\(#\/\w+\))/).map((t) => {
+    let m;
+    if ((m = t.match(/^\*\*(.+)\*\*$/))) return h("strong", {}, m[1]);
+    if ((m = t.match(/^\[\[([\w-]+)\]\]$/))) return h("a", { href: "#/guide", onclick: goTo(m[1]) }, `mục ${num[m[1]] || ""}`);
+    if ((m = t.match(/^\[([^\]]+)\]\((#\/\w+)\)$/))) return h("a", { href: m[2] }, m[1]);
+    return t;
+  });
+
+  const infoBox = h("div", {});
+  function renderInfo(info) {
+    infoBox.replaceChildren(
+      h("div", { class: "table-wrap" }, h("table", {}, h("tbody", {},
+        h("tr", {}, h("td", {}, "Địa chỉ trang"), h("td", {}, location.origin)),
+        h("tr", {}, h("td", {}, "Tài khoản của bạn"), h("td", {}, state.me.username || state.me.name)),
+        info.map((x) => h("tr", {}, h("td", {}, x.label), h("td", {}, x.value || h("span", { class: "muted" }, "(chưa điền)"))))))),
+      h("button", { class: "btn sm", type: "button", onclick: () => editInfo(info) }, "Sửa thông tin"));
+  }
+  function editInfo(info) {
+    const form = h("form", { class: "form-grid", id: "info-form" },
+      info.map((x) => h("label", { class: "full" }, x.label, h("input", { name: x.key, maxLength: 200, value: x.value }))),
+      h("p", { class: "muted small full" }, "Mọi tài khoản đăng nhập đều xem được. Không ghi mật khẩu ở đây."));
+    const save = h("button", { class: "btn primary", type: "submit", form: "info-form" }, "Lưu");
+    form.addEventListener("submit", async (e) => {
+      e.preventDefault();
+      save.disabled = true;
+      try {
+        const r = await api("PUT", "/api/guide/info", Object.fromEntries(new FormData(form)));
+        renderInfo(r.info);
+        closeModal();
+        toast("Đã lưu thông tin");
+      } catch (ex) { fail(ex); } finally { save.disabled = false; }
+    });
+    openModal({ title: "Thông tin truy cập", body: form,
+      footer: [h("button", { class: "btn", type: "button", onclick: closeModal }, "Huỷ"), save] });
+  }
+
+  let fig = 0;
+  const block = (b) => {
+    if (b.kind === "p") return h("p", {}, inline(b.text));
+    if (b.kind === "h") return h("h4", {}, b.text);
+    if (b.kind === "ol" || b.kind === "ul") return h(b.kind, {}, b.items.map((t) => h("li", {}, inline(t))));
+    if (b.kind === "note") return h("div", { class: "guide-note " + b.tone }, h("strong", {}, b.title + ": "), inline(b.text));
+    if (b.kind === "table") {
+      return h("div", { class: "table-wrap" }, h("table", {},
+        h("thead", {}, h("tr", {}, b.head.map((t) => h("th", {}, t)))),
+        h("tbody", {}, b.rows.map((r) => h("tr", {}, r.map((t) => h("td", {}, inline(t))))))));
+    }
+    if (b.kind === "img") {
+      const src = `/api/guide/images/${b.name}`;
+      const caption = `Hình ${++fig}. ${b.caption}`;
+      return h("figure", {},
+        h("img", { width: b.width, height: b.height, src, alt: b.caption, loading: "lazy", title: "Bấm để phóng to",
+          onclick: () => openModal({ title: caption, wide: true, body: h("img", { class: "guide-zoom", src, alt: b.caption }) }) }),
+        h("figcaption", {}, caption));
+    }
+    if (b.kind === "info") { renderInfo(data.info); return infoBox; }
+    return null;
+  };
+
+  const tocLinks = {};
+  const toc = h("nav", { class: "panel guide-toc", "aria-label": "Mục lục" }, data.chapters.flatMap((ch) => [
+    tocLinks[ch.id] = h("a", { class: "ch", href: "#/guide", onclick: goTo(ch.id) }, `${num[ch.id]}. ${ch.title}`),
+    ...(ch.sections || []).map((s) => (tocLinks[s.id] = h("a", { class: "sec", href: "#/guide", onclick: goTo(s.id) }, `${num[s.id]}. ${s.title}`))),
+  ]));
+  const heads = [];
+  const head = (tag, x) => { const el = h(tag, { id: "g-" + x.id }, `${num[x.id]}. ${x.title}`); heads.push([x.id, el]); return el; };
+  const body = h("div", { class: "guide-body" }, data.chapters.map((ch) => h("article", { class: "panel guide-ch" },
+    head("h2", ch), ch.blocks.map(block),
+    (ch.sections || []).map((s) => h("section", {}, head("h3", s), s.blocks.map(block))))));
+
+  root.append(
+    h("div", { class: "page-head" },
+      h("div", {}, h("h1", {}, "Hướng dẫn sử dụng"),
+        h("p", { class: "page-sub" }, "Cách cấu hình và sử dụng trợ lý hằng ngày")),
+      h("div", { class: "actions" }, h("button", { class: "btn", type: "button", onclick: () => {
+        for (const im of body.querySelectorAll("img")) im.loading = "eager";
+        Promise.all([...body.querySelectorAll("img")].map((im) => im.decode().catch(() => {}))).then(() => window.print());
+      } }, "In / lưu PDF"))),
+    h("div", { class: "guide" }, toc, body));
+
+  // Tô đậm mục đang đọc trong mục lục
+  const mark = () => {
+    if (!root.contains(body)) { window.removeEventListener("scroll", mark); return; }
+    let cur = heads[0][0];
+    for (const [id, el] of heads) if (el.getBoundingClientRect().top < 120) cur = id;
+    for (const [id, a] of Object.entries(tocLinks)) a.classList.toggle("on", id === cur);
+  };
+  window.addEventListener("scroll", mark, { passive: true });
+  mark();
 }

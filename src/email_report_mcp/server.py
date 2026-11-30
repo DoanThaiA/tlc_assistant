@@ -771,8 +771,17 @@ class ApiKeyMiddleware:
     async def __call__(self, scope: dict, receive: Any, send: Any) -> None:
         path = scope.get("path", "")
         if (scope["type"] != "http" or not self.enabled or path in self.PUBLIC_PATHS
-                or path.startswith(self.PUBLIC_PREFIXES) or self._ok(scope)
-                or (path.startswith("/api/") and admin.session_from_scope(scope))):
+                or path.startswith(self.PUBLIC_PREFIXES)):
+            await self.app(scope, receive, send)
+            return
+        user = None
+        if self._ok(scope):
+            user = admin.API_USER
+        elif path.startswith("/api/"):
+            user = await admin.session_from_scope(scope)
+        if user:
+            # Quyền (admin / user) của từng API được kiểm tra trong admin.py
+            scope["erm_user"] = user
             await self.app(scope, receive, send)
             return
         body = json.dumps({"error": "unauthorized", "message": "Thiếu hoặc sai API key"}).encode()

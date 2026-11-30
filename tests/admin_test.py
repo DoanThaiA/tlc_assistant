@@ -58,18 +58,18 @@ def run() -> None:
     check(anon.get("/assets/server.py").status_code == 404 and anon.get("/assets/../server.py").status_code in (401, 404), "không đọc được file ngoài danh sách asset")
     check(anon.get("/api/me").status_code == 401, "/api/me chưa đăng nhập -> 401")
     check(anon.get("/mcp").status_code == 401, "/mcp vẫn cần API key")
-    check(anon.post("/api/login", json={"password": "sai"}).status_code == 401, "sai mật khẩu -> 401")
-    check(anon.post("/api/login", content="password=" + PW,
+    check(anon.post("/api/login", json={"username": "admin", "password": "sai"}).status_code == 401, "sai mật khẩu -> 401")
+    check(anon.post("/api/login", content="username=admin&password=" + PW,
                     headers={"content-type": "application/x-www-form-urlencoded"}).status_code == 415,
           "login dạng form (không phải JSON) bị chặn -> 415")
-    r = anon.post("/api/login", json={"password": PW})
+    r = anon.post("/api/login", json={"username": "admin", "password": PW})
     check(r.status_code == 200 and "erm_session" in r.headers.get("set-cookie", ""), "đăng nhập đúng -> có cookie")
     sc = r.headers["set-cookie"].lower()
     check("httponly" in sc and "samesite=strict" in sc, "cookie HttpOnly + SameSite=Strict")
     me = anon.get("/api/me").json()
     check(me["authenticated"] and me["mcp_path"] == "/mcp", "/api/me sau đăng nhập")
     check(anon.post("/mcp", json={}).status_code == 401, "cookie phiên KHÔNG mở được /mcp")
-    bad = httpx.Client(base_url=BASE, cookies={"erm_session": "9999999999.x.giamao"})
+    bad = httpx.Client(base_url=BASE, cookies={"erm_session": "9999999999.1.1.x.giamao"})
     check(bad.get("/api/me").status_code == 401, "cookie giả mạo bị từ chối")
     keyc = httpx.Client(base_url=BASE, headers={"Authorization": f"Bearer {KEY}"})
     check(keyc.get("/api/me").status_code == 200, "API cũng nhận API key (Bearer)")

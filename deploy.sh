@@ -32,7 +32,7 @@ print_info() {
   cat <<EOF
 
   Trang quản trị dữ liệu:
-      https://${domain}/        (mật khẩu: ${admin_pw:-<dùng API key>})
+      https://${domain}/        (tên đăng nhập: admin — mật khẩu ban đầu: ${admin_pw:-<dùng API key>})
 
   URL connector (claude.ai → Settings → Connectors → Add custom connector):
       https://${domain}/mcp?key=${key}
@@ -41,7 +41,9 @@ print_info() {
       SERVER_URL = https://${domain}
       API_KEY    = ${key}
 
-  Giữ bí mật URL/key này. Đổi key/mật khẩu: sửa MCP_API_KEYS / ADMIN_PASSWORD trong .env rồi chạy lại: bash deploy.sh
+  Giữ bí mật URL/key này. Đổi key: sửa MCP_API_KEYS trong .env rồi chạy lại: bash deploy.sh
+  Đổi mật khẩu: nút "Đổi mật khẩu" trên trang web. Quên mật khẩu admin:
+      docker compose exec app email-report-mcp reset-password admin
 EOF
 }
 

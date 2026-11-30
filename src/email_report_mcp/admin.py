@@ -1,7 +1,9 @@
 """Trang quản trị: giao diện web ở "/" + REST API ở "/api/*" (xem, thêm, sửa, xoá dữ liệu).
 
-Đăng nhập bằng ADMIN_PASSWORD (hoặc API key nếu không đặt) -> cookie phiên ký HMAC, HttpOnly, SameSite=Strict.
-Các API cũng nhận API key như MCP (header Bearer / X-API-Key) để gọi từ script.
+Đăng nhập bằng tên đăng nhập + mật khẩu (xem users.py) -> cookie phiên ký HMAC, HttpOnly, SameSite=Strict.
+Các API cũng nhận API key như MCP (header Bearer / X-API-Key) để gọi từ script, với quyền quản trị.
+
+Phân quyền: mọi tài khoản đã đăng nhập có quyền như nhau, riêng quản lý tài khoản (/api/users) chỉ admin: @api(role="admin").
 """
 
 from __future__ import annotations
@@ -14,7 +16,7 @@ import io
 import secrets
 import time
 from datetime import date, timedelta
-from functools import wraps
+from functools import partial, wraps
 from importlib import resources
 from typing import Any, Awaitable, Callable
 
@@ -22,7 +24,7 @@ import anyio
 from starlette.requests import Request
 from starlette.responses import JSONResponse, Response
 
-from . import db, ingest, zalo
+from . import db, guide, ingest, users, zalo
 from .config import settings
 
 COOKIE = "erm_session"
@@ -56,43 +58,53 @@ def _sign(payload: str) -> str:
     return base64.urlsafe_b64encode(mac).decode().rstrip("=")
 
 
-def make_session() -> str:
+# Người gọi bằng API key (hoặc server không bật xác thực): quyền quản trị, không gắn với tài khoản nào
+API_USER: dict[str, Any] = {"id": None, "username": "", "name": "API key", "role": "admin"}
+
+
+def make_session(user: dict) -> str:
     exp = int(time.time()) + settings.session_hours * 3600
-    payload = f"{exp}.{secrets.token_urlsafe(9)}"
+    payload = f"{exp}.{user['id']}.{user['version']}.{secrets.token_urlsafe(9)}"
     return f"{payload}.{_sign(payload)}"
 
 
-def valid_session(token: str | None) -> bool:
-    if not token or token.count(".") != 2:
-        return False
+def valid_session(token: str | None) -> dict | None:
+    """Tài khoản của phiên, None nếu phiên sai / hết hạn / đã bị thu hồi."""
+    if not token or token.count(".") != 4:
+        return None
     payload, sig = token.rsplit(".", 1)
-    if not hmac.compare_digest(sig, _sign(payload)):
-        return False
-    try:
-        return int(payload.split(".", 1)[0]) > time.time()
-    except ValueError:
-        return False
+    if not hmac.compare_digest(sig.encode(), _sign(payload).encode()):
+        return None
+    exp, uid, version, _ = payload.split(".")
+    return users.for_session(int(uid), int(version)) if int(exp) > time.time() else None
 
 
-def session_from_scope(scope: dict) -> bool:
+async def session_from_scope(scope: dict) -> dict | None:
     for k, v in scope.get("headers", []):
         if k == b"cookie":
             for part in v.decode("latin-1").split(";"):
                 name, _, value = part.strip().partition("=")
-                if name == COOKIE and valid_session(value):
-                    return True
-    return False
+                if name == COOKIE and value:
+                    user = await anyio.to_thread.run_sync(valid_session, value)
+                    if user:
+                        return user
+    return None
 
 
-def _password_ok(pw: str) -> bool:
-    if settings.admin_password:
-        return hmac.compare_digest(pw.encode(), settings.admin_password.encode())
-    return any(hmac.compare_digest(pw.encode(), k.encode()) for k in settings.api_keys)
+def current_user(request: Request) -> dict | None:
+    user = request.scope.get("erm_user")
+    return user if user or auth_enabled() else API_USER
 
 
-# Chặn dò mật khẩu: tối đa 10 lần sai / 10 phút / IP
+def _set_session(resp: Response, request: Request, user: dict) -> None:
+    resp.set_cookie(COOKIE, make_session(user), max_age=settings.session_hours * 3600, path="/",
+                    httponly=True, samesite="strict", secure=_is_https(request))
+
+
+# Chặn dò mật khẩu trong 10 phút: tối đa 10 lần sai cho mỗi tên đăng nhập và 50 lần cho mỗi IP.
+# Giới hạn theo IP không xoá khi đăng nhập đúng -> người có tài khoản cũng không dò được mật khẩu của người khác.
 _FAILS: dict[str, list[float]] = {}
-_MAX_FAILS, _WINDOW = 10, 600
+_MAX_FAILS, _MAX_FAILS_IP, _WINDOW = 10, 50, 600
 
 
 def _client_ip(request: Request) -> str:
@@ -107,10 +119,34 @@ def _client_ip(request: Request) -> str:
     return request.client.host if request.client else "?"
 
 
-def _too_many(ip: str) -> bool:
+def _recent_fails(key: str) -> int:
     now = time.time()
-    _FAILS[ip] = [t for t in _FAILS.get(ip, []) if now - t < _WINDOW]
-    return len(_FAILS[ip]) >= _MAX_FAILS
+    recent = [t for t in _FAILS.get(key, []) if now - t < _WINDOW]
+    if recent:
+        _FAILS[key] = recent
+    else:
+        _FAILS.pop(key, None)
+    return len(recent)
+
+
+def _fail_key(ip: str, username: str) -> str:
+    return f"{ip}|{username[:64]}"
+
+
+def _too_many(ip: str, username: str) -> bool:
+    return _recent_fails(_fail_key(ip, username)) >= _MAX_FAILS or _recent_fails(ip) >= _MAX_FAILS_IP
+
+
+def _add_fail(ip: str, username: str) -> None:
+    # Ghi trước khi kiểm tra mật khẩu để nhiều yêu cầu song song không vượt được giới hạn
+    for key in (ip, _fail_key(ip, username)):
+        _FAILS.setdefault(key, []).append(time.time())
+
+
+def _clear_fail(ip: str, username: str) -> None:
+    _FAILS.pop(_fail_key(ip, username), None)
+    if _FAILS.get(ip):
+        _FAILS[ip].pop()  # bỏ lượt vừa ghi của chính lần đăng nhập đúng này
 
 
 def _is_https(request: Request) -> bool:
@@ -132,11 +168,22 @@ def _err(status: int, code: str, message: str) -> JSONResponse:
     return _json({"error": code, "message": message}, status)
 
 
-def api(fn: Callable[[Request], Awaitable[Any]]) -> Callable[[Request], Awaitable[Response]]:
-    """Bọc handler: chuyển lỗi thành JSON 4xx, chặn POST/PUT không phải JSON (chống CSRF)."""
+def api(fn: Callable[[Request], Awaitable[Any]] | None = None, *, role: str = "user") -> Any:
+    """Bọc handler: kiểm tra quyền, chuyển lỗi thành JSON 4xx, chặn POST/PUT không phải JSON (chống CSRF).
+
+    role: "user" (mặc định, mọi tài khoản đã đăng nhập) | "admin" | "public" (không cần đăng nhập).
+    """
+    if fn is None:
+        return partial(api, role=role)
 
     @wraps(fn)
     async def wrapper(request: Request) -> Response:
+        if role != "public":
+            user = current_user(request)
+            if not user:
+                return _err(401, "unauthorized", "Cần đăng nhập")
+            if role == "admin" and user["role"] != "admin":
+                return _err(403, "forbidden", "Chỉ quản trị viên mới có quyền này")
         if request.method in ("POST", "PUT", "PATCH", "DELETE"):
             ctype = request.headers.get("content-type", "")
             if request.method != "DELETE" and not ctype.startswith("application/json"):
@@ -215,24 +262,26 @@ async def asset(request: Request) -> Response:
 # ---------------------------------------------------------------------------
 # Đăng nhập
 # ---------------------------------------------------------------------------
-@api
+@api(role="public")
 async def login(request: Request) -> Any:
-    ip = _client_ip(request)
-    if _too_many(ip):
-        return _err(429, "too_many_attempts", "Sai quá nhiều lần, thử lại sau 10 phút")
     data = await _body(request)
-    if auth_enabled() and not _password_ok(str(data.get("password") or "")):
-        _FAILS.setdefault(ip, []).append(time.time())
+    if not auth_enabled():
+        return {"ok": True}
+    ip, username = _client_ip(request), users.clean_username(data.get("username"))
+    if _too_many(ip, username):
+        return _err(429, "too_many_attempts", "Sai quá nhiều lần, thử lại sau 10 phút")
+    _add_fail(ip, username)
+    user = await _run(users.authenticate, username, str(data.get("password") or ""))
+    if not user:
         await anyio.sleep(0.5)
-        return _err(401, "invalid_password", "Sai mật khẩu")
-    _FAILS.pop(ip, None)
-    resp = _json({"ok": True})
-    resp.set_cookie(COOKIE, make_session(), max_age=settings.session_hours * 3600, path="/",
-                    httponly=True, samesite="strict", secure=_is_https(request))
+        return _err(401, "invalid_login", "Sai tên đăng nhập hoặc mật khẩu")
+    _clear_fail(ip, username)
+    resp = _json({"ok": True, "role": user["role"]})
+    _set_session(resp, request, user)
     return resp
 
 
-@api
+@api(role="public")
 async def logout(_: Request) -> Any:
     resp = _json({"ok": True})
     resp.delete_cookie(COOKIE, path="/")
@@ -240,16 +289,97 @@ async def logout(_: Request) -> Any:
 
 
 @api
-async def me(_: Request) -> Any:
+async def me(request: Request) -> Any:
+    user = current_user(request) or API_USER
     return {
         "authenticated": True,
         "auth_enabled": auth_enabled(),
-        "login_with": "password" if settings.admin_password else "api_key",
+        "username": user["username"],
+        "name": user["name"],
+        "role": user["role"],
+        "can_change_password": user["id"] is not None,
         "mcp_path": settings.path,
         "today": db.today(),
         "timezone": settings.timezone.key,
         "work_days": settings.work_days,
     }
+
+
+@api
+async def account_password(request: Request) -> Any:
+    """Tự đổi mật khẩu: các phiên đang mở ở nơi khác bị đăng xuất, phiên hiện tại giữ nguyên."""
+    user = current_user(request) or API_USER
+    if user["id"] is None:
+        raise ValueError("Cần đăng nhập bằng tài khoản để đổi mật khẩu")
+    data = await _body(request)
+    ip = _client_ip(request)
+    if _too_many(ip, user["username"]):
+        return _err(429, "too_many_attempts", "Sai quá nhiều lần, thử lại sau 10 phút")
+    _add_fail(ip, user["username"])
+    try:
+        fresh = await _run(users.change_password, user["id"], str(data.get("current_password") or ""),
+                           data.get("new_password"))
+    except users.WrongPassword as e:
+        await anyio.sleep(0.5)
+        return _err(400, "wrong_password", str(e))
+    except ValueError:
+        _clear_fail(ip, user["username"])
+        raise
+    _clear_fail(ip, user["username"])
+    resp = _json({"ok": True})
+    _set_session(resp, request, fresh)
+    return resp
+
+
+# ---------------------------------------------------------------------------
+# Tài khoản người dùng (admin)
+# ---------------------------------------------------------------------------
+@api(role="admin")
+async def users_list(_: Request) -> Any:
+    return await _run(users.list_users)
+
+
+@api(role="admin")
+async def user_create(request: Request) -> Any:
+    return _json(await _run(users.create_user, await _body(request)), 201)
+
+
+@api(role="admin")
+async def user_update(request: Request) -> Any:
+    u = await _run(users.update_user, int(request.path_params["id"]), await _body(request))
+    if not u:
+        raise NotFound("Không tìm thấy tài khoản")
+    return u
+
+
+@api(role="admin")
+async def user_delete(request: Request) -> Any:
+    uid = int(request.path_params["id"])
+    if not await _run(users.delete_user, uid):
+        raise NotFound("Không tìm thấy tài khoản")
+    return {"deleted": 1, "id": uid}
+
+
+# ---------------------------------------------------------------------------
+# Hướng dẫn sử dụng (chỉ hiện sau khi đăng nhập, nội dung theo vai trò)
+# ---------------------------------------------------------------------------
+@api
+async def guide_get(request: Request) -> Any:
+    return await _run(guide.content, (current_user(request) or API_USER)["role"])
+
+
+@api
+async def guide_info_put(request: Request) -> Any:
+    return {"info": await _run(guide.save_info, await _body(request))}
+
+
+@api
+async def guide_image(request: Request) -> Any:
+    data = await _run(guide.image, request.path_params["name"], (current_user(request) or API_USER)["role"])
+    if data is None:
+        raise NotFound("Không có ảnh này")
+    return Response(data, media_type="image/webp",
+                    headers={**SECURITY_HEADERS, "Cache-Control": "private, max-age=3600"})
 
 
 # ---------------------------------------------------------------------------
@@ -540,6 +670,14 @@ def register(mcp: Any) -> None:
     route("/api/login", methods=["POST"])(login)
     route("/api/logout", methods=["POST"])(logout)
     route("/api/me", methods=["GET"])(me)
+    route("/api/account/password", methods=["POST"])(account_password)
+    route("/api/users", methods=["GET"])(users_list)
+    route("/api/users", methods=["POST"])(user_create)
+    route("/api/users/{id:int}", methods=["PUT"])(user_update)
+    route("/api/users/{id:int}", methods=["DELETE"])(user_delete)
+    route("/api/guide", methods=["GET"])(guide_get)
+    route("/api/guide/info", methods=["PUT"])(guide_info_put)
+    route("/api/guide/images/{name}", methods=["GET"])(guide_image)
     route("/api/overview", methods=["GET"])(overview)
     route("/api/submissions", methods=["GET"])(submissions)
     route("/api/stats", methods=["GET"])(stats)

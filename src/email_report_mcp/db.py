@@ -66,6 +66,21 @@ CREATE TABLE IF NOT EXISTS app_settings (
     value  TEXT
 );
 
+-- Tài khoản đăng nhập trang web (xem users.py). AUTOINCREMENT: id không dùng lại, phiên của tài khoản đã xoá
+-- không thể trùng sang tài khoản mới
+CREATE TABLE IF NOT EXISTS users (
+    id             INTEGER PRIMARY KEY AUTOINCREMENT,
+    username       TEXT NOT NULL UNIQUE,         -- chữ thường
+    name           TEXT NOT NULL,
+    role           TEXT NOT NULL DEFAULT 'user', -- admin | user
+    password_hash  TEXT,                         -- NULL (chỉ admin) = dùng ADMIN_PASSWORD trong .env
+    active         INTEGER NOT NULL DEFAULT 1,
+    version        INTEGER NOT NULL DEFAULT 1,   -- tăng = đăng xuất mọi phiên cũ
+    created_at     TEXT NOT NULL DEFAULT (datetime('now')),
+    last_login_at  TEXT
+);
+INSERT OR IGNORE INTO users(username, name, role) VALUES('admin', 'Quản trị viên', 'admin');
+
 -- ===== ZALO: nhóm chat theo dõi + thông tin công việc thu thập được (xem zalo.py) =====
 CREATE TABLE IF NOT EXISTS zalo_conversations (
     id                    INTEGER PRIMARY KEY,
