@@ -3,7 +3,8 @@
 Đăng nhập bằng tên đăng nhập + mật khẩu (xem users.py) -> cookie phiên ký HMAC, HttpOnly, SameSite=Strict.
 Các API cũng nhận API key như MCP (header Bearer / X-API-Key) để gọi từ script, với quyền quản trị.
 
-Phân quyền: mọi tài khoản đã đăng nhập có quyền như nhau, riêng quản lý tài khoản (/api/users) chỉ admin: @api(role="admin").
+Phân quyền: mọi tài khoản đã đăng nhập có quyền như nhau, riêng quản lý tài khoản (/api/users) và sửa hướng dẫn
+sử dụng chỉ admin: @api(role="admin").
 """
 
 from __future__ import annotations
@@ -368,7 +369,32 @@ async def guide_get(request: Request) -> Any:
     return await _run(guide.content, (current_user(request) or API_USER)["role"])
 
 
-@api
+@api(role="admin")
+async def guide_edit(_: Request) -> Any:
+    return await _run(guide.editable)
+
+
+@api(role="admin")
+async def guide_put(request: Request) -> Any:
+    return await _run(guide.save, await _body(request))
+
+
+@api(role="admin")
+async def guide_reset(_: Request) -> Any:
+    return await _run(guide.reset)
+
+
+@api(role="admin")
+async def guide_preview(request: Request) -> Any:
+    return {"blocks": await _run(guide.preview, (await _body(request)).get("text"))}
+
+
+@api(role="admin")
+async def guide_image_add(request: Request) -> Any:
+    return _json(await _run(guide.add_image, (await _body(request)).get("data")), 201)
+
+
+@api(role="admin")
 async def guide_info_put(request: Request) -> Any:
     return {"info": await _run(guide.save_info, await _body(request))}
 
@@ -676,6 +702,11 @@ def register(mcp: Any) -> None:
     route("/api/users/{id:int}", methods=["PUT"])(user_update)
     route("/api/users/{id:int}", methods=["DELETE"])(user_delete)
     route("/api/guide", methods=["GET"])(guide_get)
+    route("/api/guide", methods=["PUT"])(guide_put)
+    route("/api/guide", methods=["DELETE"])(guide_reset)
+    route("/api/guide/edit", methods=["GET"])(guide_edit)
+    route("/api/guide/preview", methods=["POST"])(guide_preview)
+    route("/api/guide/images", methods=["POST"])(guide_image_add)
     route("/api/guide/info", methods=["PUT"])(guide_info_put)
     route("/api/guide/images/{name}", methods=["GET"])(guide_image)
     route("/api/overview", methods=["GET"])(overview)

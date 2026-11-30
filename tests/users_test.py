@@ -5,6 +5,8 @@ Chạy:  uv run python tests/users_test.py
 
 from __future__ import annotations
 
+import base64
+import io
 import os
 import re
 import subprocess
@@ -14,6 +16,7 @@ import time
 from pathlib import Path
 
 import httpx2 as httpx
+from PIL import Image
 
 sys.stdout.reconfigure(encoding="utf-8")  # type: ignore[union-attr]
 
@@ -101,14 +104,15 @@ def run(env: dict) -> None:
             continue
         url = path.replace("{id:int}", "999999")
         kw = {} if method in ("GET", "DELETE") else {"json": {}}
-        want = path.startswith("/api/users")
+        want = path.startswith("/api/users") or (path.startswith("/api/guide") and (
+            method != "GET" or path == "/api/guide/edit"))
         r = user.request(method, url, **kw)
         if (r.status_code == 403) != want or r.status_code in (401, 500):
             raise AssertionError(f"user gọi {method} {path} -> {r.status_code}")
         r = anon.request(method, url, **kw)
         if r.status_code != 401:
             raise AssertionError(f"chưa đăng nhập gọi {method} {path} -> {r.status_code}, phải 401")
-    check(True, "user gọi được mọi API trừ /api/users (403); chưa đăng nhập -> 401")
+    check(True, "user gọi được mọi API trừ tài khoản và sửa hướng dẫn (403); chưa đăng nhập -> 401")
     check(user.post("/api/employees", json={"email": "x@y.vn", "name": "X"}).status_code == 201, "user thêm được nhân viên")
     check(user.post("/api/users", json={**new, "username": "lau"}).status_code == 403, "user không tạo được tài khoản")
     check(user.put(f"/api/users/{admin_id}", json={"password": "chiem-quyen"}).status_code == 403, "user không đặt lại được mật khẩu admin")
@@ -165,6 +169,43 @@ def run(env: dict) -> None:
     check(r.status_code == 200, "admin sửa thông tin truy cập")
     info = {x["key"]: x["value"] for x in binh.get("/api/guide").json()["info"]}
     check(info == {"gmail": "bc@congty.vn", "zalo": "", "support": ""}, "user xem được thông tin truy cập")
+
+    print("Admin sửa hướng dẫn")
+    from email_report_mcp.guide import CHAPTERS, _size, markup
+    for ch_ in CHAPTERS:
+        for pt in (ch_, *ch_["sections"]):
+            if markup.parse(markup.to_text(pt["blocks"]), _size) != pt["blocks"]:
+                raise AssertionError(f"mục {pt['id']}: chuyển sang chữ rồi đọc lại bị khác")
+    check(True, "mọi mục mặc định chuyển sang chữ soạn thảo và ngược lại không đổi")
+    ed = admin.get("/api/guide/edit").json()
+    check(not ed["customized"], "ban đầu là bản mặc định")
+    buf = io.BytesIO()
+    Image.new("RGB", (2000, 1000), "red").save(buf, "PNG")
+    up = admin.post("/api/guide/images", json={"data": base64.b64encode(buf.getvalue()).decode()})
+    check(up.status_code == 201 and up.json()["width"] == 1400 and up.json()["height"] == 700, "tải ảnh lên, tự thu nhỏ")
+    iname = up.json()["name"]
+    for bad in ("khong-phai-base64!", base64.b64encode(b"<svg onload=alert(1)>").decode(), "", None):
+        check(admin.post("/api/guide/images", json={"data": bad}).status_code == 400, f"từ chối ảnh {str(bad)[:12]!r}")
+    check(binh.get(f"/api/guide/images/{iname}").status_code == 404, "user chưa xem được ảnh chưa dùng")
+    text = f"Đoạn **đậm**\n- a\n- b\n\n1. x\n2. y\n| A | B |\n|---|---|\n| 1 \\| 2 | 3 |\n!vàng Chú ý: nhớ\n![Ảnh](" + iname + ")\n<script>alert(1)</script>"
+    kinds = [b["kind"] for b in admin.post("/api/guide/preview", json={"text": text}).json()["blocks"]]
+    check(kinds == ["p", "ul", "ol", "table", "note", "img", "p"], "xem trước đúng các khối")
+    chs = ed["chapters"]
+    chs[0]["sections"].append({"title": "Mục mới", "text": text})
+    chs[1]["sections"].append({"title": "Riêng admin", "role": "admin", "text": "chuyện riêng xyz"})
+    r = admin.put("/api/guide", json={"version": ed["version"], "chapters": chs})
+    check(r.status_code == 200 and r.json()["customized"], "lưu hướng dẫn")
+    new_part = r.json()["chapters"][0]["sections"][-1]
+    check(new_part["id"].startswith("m-") and new_part["blocks"][3]["rows"] == [["1 | 2", "3"]], "mục mới có mã riêng, bảng đúng")
+    check(admin.put("/api/guide", json={"version": ed["version"], "chapters": chs}).status_code == 409, "bản cũ lưu đè -> 409")
+    g = binh.get("/api/guide").text
+    check("Mục mới" in g and "Riêng admin" not in g and "chuyện riêng xyz" not in g, "user thấy mục mới, không thấy mục riêng admin")
+    check(binh.get(f"/api/guide/images/{iname}").headers["content-type"] == "image/webp", "user xem được ảnh mới")
+    v = r.json()["version"]
+    for bad in ([], [{"title": " "}], [{"title": "a", "id": "x"}, {"title": "b", "id": "x"}], ["x"], [{"title": "a", "text": 5}]):
+        check(admin.put("/api/guide", json={"version": v, "chapters": bad}).status_code == 400, f"từ chối {bad}")
+    r = admin.delete("/api/guide")
+    check(r.status_code == 200 and not r.json()["customized"] and "Mục mới" not in binh.get("/api/guide").text, "khôi phục mặc định")
 
     print("Quên mật khẩu admin (dòng lệnh)")
     cmd = [sys.executable, "-m", "email_report_mcp", "reset-password"]

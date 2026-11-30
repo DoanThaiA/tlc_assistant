@@ -1,4 +1,4 @@
-"""Nội dung trang Hướng dẫn sử dụng.
+"""Nội dung MẶC ĐỊNH của trang Hướng dẫn sử dụng (admin sửa được trên trang, xem guide/__init__.py).
 
 Chương -> mục -> khối. "role": "admin" = chỉ admin thấy; không có = mọi người.
 Trong chữ: **đậm**, [[id]] = liên kết tới mục (hiện "mục 2.7"; số do giao diện tự đánh), [chữ](#/zalo) = mở trang.
@@ -90,7 +90,7 @@ CHAPTERS: list[dict] = [
                    "Dùng xong trên máy chung thì bấm **Đăng xuất** (góc dưới bên trái)."),
                 table(["Vai trò", "Tên đăng nhập", "Được làm gì"],
                       ["Quản trị viên", "admin", "Dùng mọi chức năng và tạo, khoá, xoá tài khoản người dùng."],
-                      ["Người dùng", "Do quản trị viên cấp", "Dùng mọi chức năng, trừ quản lý tài khoản."]),
+                      ["Người dùng", "Do quản trị viên cấp", "Dùng mọi chức năng, trừ quản lý tài khoản và sửa hướng dẫn."]),
                 ul("Phiên đăng nhập thường hết hạn sau 12 giờ, khi đó đăng nhập lại.",
                    "Nhập sai mật khẩu 10 lần trong 10 phút sẽ bị khoá tạm. Đợi khoảng 10 phút rồi thử lại.",
                    "Trên điện thoại: bấm nút ☰ để mở menu."),
@@ -211,7 +211,7 @@ CHAPTERS: list[dict] = [
                    "đến khi mở khoá.",
                    "**Nghỉ việc**: bấm **Xoá**. Không ảnh hưởng dữ liệu email, Zalo."),
                 note("Quyền của người dùng", "Người dùng xem, sửa, xoá được mọi dữ liệu và cấu hình như admin, chỉ không vào được "
-                     "trang Tài khoản. Chỉ cấp tài khoản cho người tin cậy.", "warn"),
+                     "trang Tài khoản và không sửa được hướng dẫn. Chỉ cấp tài khoản cho người tin cậy.", "warn"),
             ]},
         ],
     },

@@ -457,6 +457,17 @@ label.option:has(input:checked) { border-color: var(--primary); background: var(
 .guide-ch figure { margin: 4px 0 18px; }
 .guide-ch figure img { display: block; width: min(100%, 860px); height: auto; border: 1px solid var(--line); border-radius: var(--radius-sm); cursor: zoom-in; }
 .guide-ch figcaption { margin-top: 6px; color: var(--muted); font-size: 12.5px; }
+.guide-tools { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin: -4px 0 14px; }
+.guide-add { border-style: dashed; justify-self: start; margin-top: 14px; }
+.guide-body > .guide-add { margin-top: 0; }
+.ed { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
+.ed > * { min-width: 0; }
+.ed textarea { min-height: 380px; height: 48vh; }
+.ed-bar { display: flex; flex-wrap: wrap; gap: 4px; margin-bottom: 8px; }
+.ed-bar select { width: auto; max-width: 170px; padding: 4px 8px; font-size: 13px; }
+.ed-preview { border: 1px solid var(--line); border-radius: var(--radius-sm); padding: 14px 16px; height: calc(48vh + 46px); min-height: 426px; overflow: auto; }
+.ed-top { display: grid; grid-template-columns: minmax(0, 1fr) 200px; gap: 12px; margin-bottom: 14px; }
+@media (max-width: 820px) { .ed, .ed-top { grid-template-columns: minmax(0, 1fr); } .ed-preview { height: auto; min-height: 120px; } }
 .guide-zoom { display: block; width: 100%; height: auto; border-radius: var(--radius-sm); }
 @media (max-width: 1100px) {
   .guide { grid-template-columns: minmax(0, 1fr); }

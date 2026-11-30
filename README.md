@@ -164,15 +164,17 @@ Cùng một server, cùng domain:
 | Vai trò | Tên đăng nhập | Quyền |
 |---|---|---|
 | Quản trị viên | `admin` | Toàn quyền, tạo / khoá / xoá tài khoản người dùng (tab **Tài khoản**) |
-| Người dùng | do admin đặt | Mọi chức năng như admin, trừ quản lý tài khoản (`/api/users` trả 403) |
+| Người dùng | do admin đặt | Mọi chức năng như admin, trừ quản lý tài khoản và sửa hướng dẫn (API trả 403) |
 
 Mật khẩu **ban đầu** của `admin` là `ADMIN_PASSWORD` trong `.env` (để trống = một API key trong `MCP_API_KEYS`);
 `deploy.sh` tự sinh và in ra cuối quá trình cài. Sau khi admin bấm **Đổi mật khẩu** trên web, mật khẩu (băm scrypt) nằm
 trong CSDL và `ADMIN_PASSWORD` không còn tác dụng. Đổi / đặt lại mật khẩu hoặc khoá tài khoản sẽ đăng xuất mọi phiên cũ.
 Quên mật khẩu admin: `docker compose exec app email-report-mcp reset-password admin`.
 
-**Tab "Hướng dẫn sử dụng"** (`/#/guide`): nội dung sửa ở `src/email_report_mcp/guide/content.py`. Gmail, tài
-khoản Zalo, người hỗ trợ nhập ngay trên trang (lưu trong CSDL, không nằm trong mã nguồn).
+**Tab "Hướng dẫn sử dụng"** (`/#/guide`): admin bấm **Chỉnh sửa** để sửa, thêm, xoá, sắp xếp mục và
+chèn ảnh ngay trên trang (lưu trong CSDL). Bản mặc định ở `src/email_report_mcp/guide/content.py`; đã sửa trên trang thì
+thay đổi ở file này không hiện ra cho tới khi bấm **Khôi phục mặc định**. Gmail, tài
+khoản Zalo, người hỗ trợ admin nhập ngay trên trang (lưu trong CSDL, không nằm trong mã nguồn).
 
 Phiên đăng nhập lưu trong cookie HttpOnly
 (mặc định 12 giờ, đổi bằng `ADMIN_SESSION_HOURS`). Cookie chỉ mở được `/api/*`, không dùng thay API key cho `/mcp`.
@@ -185,7 +187,7 @@ Sai mật khẩu 10 lần trong 10 phút thì tên đăng nhập đó bị khoá
 | `POST /api/login` `{username, password}` · `POST /api/logout` · `GET /api/me` | Đăng nhập / đăng xuất / thông tin phiên |
 | `POST /api/account/password` `{current_password, new_password}` | Tự đổi mật khẩu |
 | `GET/POST /api/users` · `PUT/DELETE /api/users/{id}` `{username, name, password, active}` | Tài khoản người dùng (admin) |
-| `GET /api/guide` · `PUT /api/guide/info` `{gmail, zalo, support}` | Hướng dẫn sử dụng, thông tin truy cập |
+| `GET /api/guide` · `GET /api/guide/edit` · `PUT /api/guide` `{version, chapters}` · `DELETE /api/guide` · `POST /api/guide/preview` · `POST /api/guide/images` `{data}` · `PUT /api/guide/info` | Hướng dẫn sử dụng: xem (mọi tài khoản), sửa / khôi phục mặc định / tải ảnh / thông tin truy cập (admin) |
 | `GET /api/overview` · `GET /api/submissions?date=` · `GET /api/stats?date_from=&date_to=` · `GET /api/imports` | Tổng quan, ai đã/chưa nộp, thống kê, nhật ký nhập |
 | `GET /api/reports?q=&date_from=&date_to=&employee=&source=&limit=&offset=` | Danh sách báo cáo (lọc, tìm không dấu, phân trang) |
 | `POST /api/reports` · `GET/PUT/DELETE /api/reports/{id}` · `POST /api/reports/delete` `{ids}` | Thêm / xem / sửa / xoá / xoá hàng loạt |

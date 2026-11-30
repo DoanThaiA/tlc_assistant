@@ -81,6 +81,15 @@ CREATE TABLE IF NOT EXISTS users (
 );
 INSERT OR IGNORE INTO users(username, name, role) VALUES('admin', 'Quản trị viên', 'admin');
 
+-- Ảnh admin tải lên cho trang Hướng dẫn sử dụng (xem guide/)
+CREATE TABLE IF NOT EXISTS guide_images (
+    name        TEXT PRIMARY KEY,
+    width       INTEGER NOT NULL,
+    height      INTEGER NOT NULL,
+    data        BLOB NOT NULL,
+    created_at  TEXT NOT NULL DEFAULT (datetime('now'))
+);
+
 -- ===== ZALO: nhóm chat theo dõi + thông tin công việc thu thập được (xem zalo.py) =====
 CREATE TABLE IF NOT EXISTS zalo_conversations (
     id                    INTEGER PRIMARY KEY,
