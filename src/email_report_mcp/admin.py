@@ -674,6 +674,50 @@ async def zalo_conversation_delete(request: Request) -> Any:
     return r
 
 
+def _flag(request: Request, name: str) -> bool:
+    return (request.query_params.get(name) or "").lower() in ("1", "true", "yes", "on")
+
+
+@api
+async def zalo_messages_list(request: Request) -> Any:
+    return await _run(lambda: zalo.admin_messages(
+        _int(request, "conversation_id", 0) or None, _q(request, "q"), _q(request, "sender"),
+        _q(request, "category"), _flag(request, "important"), _q(request, "date_from"), _q(request, "date_to"),
+        _flag(request, "has_images"), _int(request, "limit", 50), _int(request, "offset", 0)))
+
+
+@api
+async def zalo_messages_stats(request: Request) -> Any:
+    today = date.fromisoformat(db.today())
+    df = _q(request, "date_from") or (today - timedelta(days=13)).isoformat()
+    dt = _q(request, "date_to") or today.isoformat()
+    return await _run(zalo.admin_message_stats, df, dt, _int(request, "conversation_id", 0) or None)
+
+
+@api
+async def zalo_message_get(request: Request) -> Any:
+    m = await _run(zalo.admin_message_detail, int(request.path_params["id"]))
+    if not m:
+        raise NotFound("Không tìm thấy tin nhắn")
+    return m
+
+
+@api
+async def zalo_message_update(request: Request) -> Any:
+    m = await _run(zalo.admin_update_message, int(request.path_params["id"]), await _body(request))
+    if not m:
+        raise NotFound("Không tìm thấy tin nhắn")
+    return m
+
+
+@api
+async def zalo_messages_delete(request: Request) -> Any:
+    ids = (await _body(request)).get("ids")
+    if not isinstance(ids, list) or not ids or not all(isinstance(i, int) for i in ids):
+        raise ValueError("ids phải là danh sách mã tin nhắn")
+    return {"deleted": await _run(zalo.delete_messages, ids[:500])}
+
+
 @api
 async def zalo_rules_get(_: Request) -> Any:
     return {"rules": await _run(zalo.rules), "default_rules": zalo.DEFAULT_ZALO_RULES}
@@ -731,6 +775,11 @@ def register(mcp: Any) -> None:
     route("/api/zalo/conversations", methods=["POST"])(zalo_conversation_create)
     route("/api/zalo/conversations/{id:int}", methods=["PUT"])(zalo_conversation_update)
     route("/api/zalo/conversations/{id:int}", methods=["DELETE"])(zalo_conversation_delete)
+    route("/api/zalo/messages", methods=["GET"])(zalo_messages_list)
+    route("/api/zalo/messages/stats", methods=["GET"])(zalo_messages_stats)
+    route("/api/zalo/messages/delete", methods=["POST"])(zalo_messages_delete)
+    route("/api/zalo/messages/{id:int}", methods=["GET"])(zalo_message_get)
+    route("/api/zalo/messages/{id:int}", methods=["PUT"])(zalo_message_update)
     route("/api/zalo/rules", methods=["GET"])(zalo_rules_get)
     route("/api/zalo/rules", methods=["PUT"])(zalo_rules_put)
     route("/api/employees", methods=["GET"])(employees_list)

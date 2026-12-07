@@ -962,6 +962,123 @@ def reply_stats(date_from: str, date_to: str) -> dict:
 
 
 # ---------------------------------------------------------------------------
+# Trang quản trị: tin nhắn Zalo đã thu thập
+# ---------------------------------------------------------------------------
+def _admin_msg_where(conversation_id: int | None, q: str | None, sender: str | None, category: str | None,
+                     important_only: bool, date_from: str | None, date_to: str | None,
+                     has_images: bool = False) -> tuple[str, list[Any]]:
+    where: list[str] = []
+    params: list[Any] = []
+    if conversation_id:
+        where.append("m.conversation_id = ?")
+        params.append(int(conversation_id))
+    _filters(where, params, sender=sender, date_from=date_from, date_to=date_to, category=category,
+             important_only=important_only)
+    tokens = re.findall(r"\w+", norm(q or ""))
+    if tokens:  # tìm cả trong tóm tắt, nguyên văn, chữ trong ảnh, tên hội thoại, tag, người gửi
+        where.append("m.id IN (SELECT rowid FROM zalo_messages_fts WHERE zalo_messages_fts MATCH ?)")
+        params.append(" AND ".join(db.fts_term(t) for t in tokens))
+    if has_images:
+        where.append("EXISTS (SELECT 1 FROM zalo_images i WHERE i.message_id = m.id)")
+    return (" WHERE " + " AND ".join(where)) if where else "", params
+
+
+def admin_messages(conversation_id: int | None = None, q: str | None = None, sender: str | None = None,
+                   category: str | None = None, important_only: bool = False, date_from: str | None = None,
+                   date_to: str | None = None, has_images: bool = False, limit: int = 50, offset: int = 0) -> dict:
+    w, params = _admin_msg_where(conversation_id, q, sender, category, important_only, date_from, date_to, has_images)
+    limit = max(1, min(limit, 200))
+    offset = max(0, offset)
+    base = " FROM zalo_messages m JOIN zalo_conversations c ON c.id = m.conversation_id" + w
+    with connect() as conn:
+        total = conn.execute("SELECT COUNT(*)" + base, params).fetchone()[0]
+        rows = conn.execute(
+            "SELECT m.id, m.conversation_id, c.name AS conversation, c.kind, m.sender, m.sent_at, m.msg_date, "
+            "m.category, m.summary, m.tags, m.important, substr(m.text,1,400) AS text, length(m.text) AS text_len, "
+            "m.created_at, (SELECT COUNT(*) FROM zalo_images i WHERE i.message_id = m.id) AS images"
+            + base + " ORDER BY m.sent_at DESC, m.id DESC LIMIT ? OFFSET ?", [*params, limit, offset]).fetchall()
+    items = []
+    for r in rows:
+        d = _out(r)
+        if d["text_len"] > 400:
+            d["text"] = d["text"].rstrip() + "…"
+        d.pop("text_len")
+        items.append(d)
+    return {"total": total, "offset": offset, "count": len(items), "messages": items}
+
+
+def admin_message_detail(message_id: int) -> dict | None:
+    with connect() as conn:
+        r = conn.execute(
+            "SELECT m.*, c.name AS conversation, c.kind FROM zalo_messages m "
+            "JOIN zalo_conversations c ON c.id = m.conversation_id WHERE m.id = ?", (message_id,)).fetchone()
+        if not r:
+            return None
+        d = dict(r)
+        d.pop("msg_key", None)
+        d["tags"] = db.tags_list(d.get("tags"))
+        d["important"] = bool(d["important"])
+        d["images"] = [dict(i) for i in conn.execute(
+            "SELECT id, url, description, status, text, source, note, created_at FROM zalo_images "
+            "WHERE message_id = ? ORDER BY id", (message_id,))]
+        # Câu trả lời của trợ lý đã dùng tin này làm nguồn
+        d["used_in_replies"] = [dict(x) for x in conn.execute(
+            "SELECT r.id, r.asker, r.asked_at, r.question, r.status FROM zalo_replies r, json_each(r.source_zalo_ids) j "
+            "WHERE r.source_zalo_ids IS NOT NULL AND json_valid(r.source_zalo_ids) AND j.value = ? "
+            "ORDER BY COALESCE(r.asked_at, r.created_at) DESC LIMIT 20", (message_id,))]
+    return d
+
+
+def admin_message_stats(date_from: str, date_to: str, conversation_id: int | None = None) -> dict:
+    w, params = _admin_msg_where(conversation_id, None, None, None, False, date_from, date_to)
+    base = " FROM zalo_messages m JOIN zalo_conversations c ON c.id = m.conversation_id" + w
+    with connect() as conn:
+        t = conn.execute("SELECT COUNT(*), COALESCE(SUM(m.important),0), COUNT(DISTINCT m.conversation_id), "
+                         "COUNT(DISTINCT m.sender)" + base, params).fetchone()
+        imgs = conn.execute("SELECT COUNT(*) FROM zalo_images i WHERE i.message_id IN (SELECT m.id" + base + ")",
+                            params).fetchone()[0]
+        per_day = [dict(x) for x in conn.execute(
+            "SELECT m.msg_date AS day, COUNT(*) AS total, COALESCE(SUM(m.important),0) AS important"
+            + base + " GROUP BY m.msg_date ORDER BY m.msg_date", params)]
+        by_conv = [dict(x) for x in conn.execute(
+            "SELECT c.id, c.name, c.kind, COUNT(*) AS total, COALESCE(SUM(m.important),0) AS important, "
+            "MAX(m.sent_at) AS last_at" + base + " GROUP BY c.id ORDER BY total DESC", params)]
+        by_cat = [dict(x) for x in conn.execute(
+            "SELECT COALESCE(m.category,'khac') AS code, COUNT(*) AS total" + base
+            + " GROUP BY COALESCE(m.category,'khac') ORDER BY total DESC", params)]
+        senders = [dict(x) for x in conn.execute(
+            "SELECT COALESCE(m.sender,'(không rõ)') AS sender, COUNT(*) AS total" + base
+            + " GROUP BY COALESCE(m.sender,'(không rõ)') ORDER BY total DESC LIMIT 10", params)]
+    return {"date_from": date_from, "date_to": date_to, "total": t[0], "important": t[1], "conversations": t[2],
+            "senders": t[3], "images": imgs, "per_day": per_day, "by_conversation": by_conv, "by_category": by_cat,
+            "top_senders": senders}
+
+
+def admin_update_message(message_id: int, data: dict) -> dict | None:
+    """Sửa phân loại / tóm tắt / tag / đánh dấu quan trọng của một tin đã lưu (không sửa nguyên văn)."""
+    sets: dict[str, Any] = {}
+    if "category" in data:
+        cat = (data.get("category") or "khac").strip()
+        if cat not in {c["code"] for c in db.categories()}:
+            raise ValueError(f"category {cat!r} không có trong danh mục")
+        sets["category"] = cat
+    if "summary" in data:
+        sets["summary"] = nfc(data.get("summary")).strip() or None
+    if "tags" in data:
+        sets["tags"] = db.norm_tags(data.get("tags"))
+    if "important" in data:
+        sets["important"] = int(bool(data.get("important")))
+    with connect() as conn:
+        if not conn.execute("SELECT 1 FROM zalo_messages WHERE id=?", (message_id,)).fetchone():
+            return None
+        if sets:
+            conn.execute(f"UPDATE zalo_messages SET {', '.join(k + '=?' for k in sets)} WHERE id=?",
+                         [*sets.values(), message_id])
+            _index(conn, message_id)
+    return admin_message_detail(message_id)
+
+
+# ---------------------------------------------------------------------------
 # Trang quản trị: cấu hình hội thoại Zalo (trả lời / chỉ đọc / ngừng theo dõi)
 # ---------------------------------------------------------------------------
 MODES = ("reply", "read", "off")
