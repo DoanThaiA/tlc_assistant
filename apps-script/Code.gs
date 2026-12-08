@@ -11,11 +11,17 @@
  *
  * Hàm tiện ích: testConnection() kiểm tra kết nối, resetCheckpoint() để lấy lại từ đầu,
  * removeTriggers() để dừng tự động, backfillAttachments() gửi lại NỘI DUNG FILE ĐÍNH KÈM của email cũ
- * (email đã nhập trước khi có tính năng đọc file — chạy nhiều lần tới khi log báo "Đã xong").
+ * (email đã nhập trước khi có tính năng đọc file — chạy nhiều lần tới khi log báo "Đã xong"),
+ * backfillEmails() gửi lại TOÀN BỘ email cũ (BACKFILL_DAYS ngày) để server bổ sung phần trước đây đọc thiếu
+ * (vd thư chuyển tiếp bị mất thư gốc, file .doc / .eml / .msg / .zip) — chạy nhiều lần tới khi log báo "Đã xong".
  *
- * File đính kèm: script gửi nội dung file (base64) cho các định dạng server đọc được (PDF, Word, Excel,
- * PowerPoint, CSV, TXT, ảnh...), server trích văn bản để Claude đọc / tìm kiếm; PDF scan và ảnh được server OCR
- * (khi bật OCR_SPACE_API_KEY). File quá lớn chỉ gửi tên. Ảnh nhúng trong nội dung mail (logo, chữ ký) không gửi.
+ * File đính kèm: script gửi nội dung file (base64) cho các định dạng server đọc được (PDF, Word .docx/.doc, Excel,
+ * PowerPoint, OpenDocument, RTF, CSV, TXT, ảnh, file nén .zip, THƯ ĐÍNH KÈM .eml/.msg...), server trích văn bản
+ * để Claude đọc / tìm kiếm; PDF scan và ảnh được server OCR (khi bật OCR_SPACE_API_KEY). File quá lớn chỉ gửi tên.
+ * Ảnh nhúng trong nội dung mail (logo, chữ ký) không gửi.
+ * Thư chuyển tiếp: server giữ cả lời nhắn của người chuyển tiếp lẫn toàn bộ thư gốc. Thư được chuyển tiếp
+ * "dưới dạng tệp đính kèm" mà Gmail không liệt kê là file đính kèm: script gửi kèm nguyên bản thư (raw_message)
+ * để server tự lấy thư gốc bên trong.
  */
 
 const CONFIG = {
@@ -32,7 +38,8 @@ const CONFIG = {
   // Gắn nhãn cho luồng đã gửi sang server để dễ nhìn trong Gmail. Để '' nếu không muốn.
   LABEL_NAME: 'MCP/Đã gửi',
   BATCH_SIZE: 25,
-  MAX_BODY_CHARS: 50000,
+  // Nội dung thư tối đa (thư chuyển tiếp cả chuỗi trao đổi dài) — server lưu đủ
+  MAX_BODY_CHARS: 150000,
   // Quét lùi thêm vài phút để không sót email đến trễ (server tự bỏ trùng)
   OVERLAP_SECONDS: 300,
   SOURCE: 'gmail',
@@ -40,12 +47,17 @@ const CONFIG = {
   MAX_RUNTIME_MS: 4.5 * 60 * 1000,
   // File đính kèm: gửi nội dung các file có đuôi này, mỗi file tối đa ATTACHMENT_MAX_BYTES
   // (ảnh jpg/png/... để server OCR; bỏ ảnh khỏi danh sách nếu không dùng OCR)
-  ATTACHMENT_EXT: /\.(pdf|docx|docm|xlsx|xlsm|xls|pptx|csv|tsv|txt|md|json|xml|html?|jpe?g|png|gif|bmp|tiff?|webp)$/i,
+  ATTACHMENT_EXT: new RegExp('\\.(pdf|docx|docm|dotx|doc|dot|rtf|odt|ods|odp|xlsx|xlsm|xltx|xls|pptx|pptm|ppsx|' +
+    'csv|tsv|txt|md|json|xml|html?|eml|msg|zip|jpe?g|png|gif|bmp|tiff?|webp)$', 'i'),
+  // File không có đuôi / đuôi lạ nhưng kiểu nội dung (MIME) đọc được: vẫn gửi
+  ATTACHMENT_MIME: /^(message\/rfc822|application\/(pdf|msword|rtf|zip|x-zip-compressed|vnd\.ms-|vnd\.openxmlformats|vnd\.oasis)|text\/|image\/)/i,
   ATTACHMENT_MAX_BYTES: 10 * 1024 * 1024,
   // Mỗi lần gửi tối đa ~14 MB JSON (nginx nhận tối đa 20 MB; base64 làm file to thêm ~33%)
   REQUEST_MAX_CHARS: 14 * 1024 * 1024,
-  // backfillAttachments(): quét lại email có file đính kèm của N ngày gần nhất
+  // backfillAttachments() / backfillEmails(): quét lại email của N ngày gần nhất
   BACKFILL_DAYS: 30,
+  // Thư đính kèm (message/rfc822) mà getAttachments() không trả về: gửi nguyên bản thư nếu không quá cỡ này
+  RAW_MAX_BYTES: 8 * 1024 * 1024,
 };
 
 /** Chạy 1 lần: tạo trigger định kỳ, kiểm tra kết nối, đồng bộ lần đầu. */
@@ -159,22 +171,38 @@ function resetCheckpoint() {
  * log báo "Đã xong". Muốn quét lại từ đầu: resetBackfill().
  */
 function backfillAttachments() {
+  backfill_('BACKFILL', ' has:attachment', function (m) {
+    return safeAttachments_(m).some(function (a) { return isReadable_(a.getName(), a.getContentType()); });
+  });
+}
+
+/**
+ * Gửi lại TOÀN BỘ email cũ (BACKFILL_DAYS ngày gần nhất) để server bổ sung phần trước đây đọc thiếu: thư chuyển
+ * tiếp bị mất thư gốc, file .doc / .rtf / .eml / .msg / .zip..., địa chỉ người gửi lưu sai. Không tạo trùng,
+ * email đã loại thì bỏ qua. Mỗi lần chạy tối đa ~4,5 phút; chạy lại tới khi log báo "Đã xong".
+ * Muốn quét lại từ đầu: resetBackfill().
+ */
+function backfillEmails() {
+  backfill_('BACKFILL_ALL', '', function () { return true; });
+}
+
+function backfill_(prefix, extraQuery, accept) {
   const lock = LockService.getScriptLock();
   if (!lock.tryLock(30000)) { console.log('Đang có lượt đồng bộ khác chạy, thử lại sau.'); return; }
   try {
     const started = Date.now();
     const props = PropertiesService.getScriptProperties();
     const nowSec = Math.floor(Date.now() / 1000);
-    const before = Number(props.getProperty('BACKFILL_BEFORE') || 0) || nowSec + 60;
-    let start = Number(props.getProperty('BACKFILL_START') || 0);
-    props.setProperty('BACKFILL_BEFORE', String(before));
+    const before = Number(props.getProperty(prefix + '_BEFORE') || 0) || nowSec + 60;
+    let start = Number(props.getProperty(prefix + '_START') || 0);
+    props.setProperty(prefix + '_BEFORE', String(before));
     const after = before - CONFIG.BACKFILL_DAYS * 86400;
-    const query = CONFIG.SEARCH_QUERY + ' has:attachment after:' + after + ' before:' + before;
+    const query = CONFIG.SEARCH_QUERY + extraQuery + ' after:' + after + ' before:' + before;
     const me = (Session.getEffectiveUser().getEmail() || '').toLowerCase();
-    const total = { sent: 0, updated: 0, inserted: 0 };
+    const total = { sent: 0, updated: 0, body_updated: 0, inserted: 0 };
     for (;;) {
       if (Date.now() - started > CONFIG.MAX_RUNTIME_MS) {
-        console.log('Hết thời gian. Đã gửi ' + JSON.stringify(total) + '. Chạy lại backfillAttachments để tiếp tục.');
+        console.log('Hết thời gian. Đã gửi ' + JSON.stringify(total) + '. Chạy lại hàm này để tiếp tục.');
         return;
       }
       const threads = GmailApp.search(query, start, 10);
@@ -183,8 +211,7 @@ function backfillAttachments() {
         thread.getMessages().forEach(function (m) {
           if (m.isDraft() || m.isInTrash()) return;
           if (CONFIG.EXCLUDE_SELF && extractEmail_(m.getFrom()) === me) return;
-          const atts = m.getAttachments({ includeInlineImages: false });
-          if (!atts.some(function (a) { return CONFIG.ATTACHMENT_EXT.test(a.getName()); })) return;
+          if (!accept(m)) return;
           items.push({ message: m, thread: thread });
         });
       });
@@ -194,25 +221,29 @@ function backfillAttachments() {
         const res = postReports_(next.reports);
         total.sent += next.reports.length;
         total.updated += res.attachments_updated || 0;
+        total.body_updated += res.body_updated || 0;
         total.inserted += res.inserted || 0;
       }
       start += threads.length;
-      props.setProperty('BACKFILL_START', String(start));
+      props.setProperty(prefix + '_START', String(start));
       if (threads.length < 10) break;
     }
-    props.deleteProperty('BACKFILL_BEFORE');
-    props.deleteProperty('BACKFILL_START');
-    console.log('Đã xong: ' + JSON.stringify(total) + ' (updated = số email được bổ sung nội dung file).');
+    props.deleteProperty(prefix + '_BEFORE');
+    props.deleteProperty(prefix + '_START');
+    console.log('Đã xong: ' + JSON.stringify(total) +
+      ' (updated = số email được bổ sung file đính kèm, body_updated = số email được bổ sung nội dung thư).');
   } finally {
     lock.releaseLock();
   }
 }
 
-/** Quét lại backfillAttachments từ đầu. */
+/** Quét lại backfillAttachments / backfillEmails từ đầu. */
 function resetBackfill() {
   const props = PropertiesService.getScriptProperties();
-  props.deleteProperty('BACKFILL_BEFORE');
-  props.deleteProperty('BACKFILL_START');
+  ['BACKFILL', 'BACKFILL_ALL'].forEach(function (p) {
+    props.deleteProperty(p + '_BEFORE');
+    props.deleteProperty(p + '_START');
+  });
   console.log('Đã xoá tiến độ backfill.');
 }
 
@@ -270,15 +301,55 @@ function nextBatch_(list, start) {
   return { items: items, reports: reports, end: i };
 }
 
+/** Định dạng server đọc được (theo đuôi file, hoặc theo kiểu nội dung khi file không có đuôi). */
+function isReadable_(name, mime) {
+  return CONFIG.ATTACHMENT_EXT.test(name || '') || CONFIG.ATTACHMENT_MIME.test(mime || '');
+}
+
+/** getAttachments() đôi khi lỗi với thư lạ: không để 1 thư làm hỏng cả lượt đồng bộ. */
+function safeAttachments_(m) {
+  try {
+    return m.getAttachments({ includeInlineImages: false });
+  } catch (e) {
+    console.warn('Không đọc được file đính kèm của "' + m.getSubject() + '": ' + e);
+    return [];
+  }
+}
+
+function isAttachedMessage_(a) {
+  return /^message\/rfc822/i.test(a.getContentType() || '') || /\.(eml|msg)$/i.test(a.getName() || '');
+}
+
+/**
+ * Thư được chuyển tiếp DƯỚI DẠNG TỆP ĐÍNH KÈM (message/rfc822) mà getAttachments() không trả về: gửi nguyên bản
+ * thư (base64) để server tự đọc thư gốc bên trong. Trả về '' nếu không có / quá lớn.
+ */
+function rawIfAttachedMessage_(m, atts) {
+  if (atts.some(isAttachedMessage_)) return '';
+  try {
+    const raw = m.getRawContent();
+    if (!raw || raw.length > CONFIG.RAW_MAX_BYTES) return '';
+    if (!/^content-type:\s*message\/rfc822/im.test(raw)) return '';
+    return Utilities.base64Encode(raw, Utilities.Charset.UTF_8);
+  } catch (e) {
+    return '';
+  }
+}
+
 /** File đính kèm -> {name, mime_type, size, data(base64)}; file quá lớn / không đọc được thì chỉ gửi tên + lý do. */
-function toAttachments_(m) {
+function toAttachments_(atts) {
   let budget = CONFIG.REQUEST_MAX_CHARS - 200000; // chừa chỗ cho nội dung email
-  return m.getAttachments({ includeInlineImages: false })
-    .map(function (a) { return { a: a, name: a.getName(), size: a.getSize() }; })
+  return atts
+    .map(function (a) {
+      const mime = a.getContentType() || '';
+      let name = a.getName() || '';
+      if (/^message\/rfc822/i.test(mime) && !/\.eml$/i.test(name)) name = (name || 'thu-dinh-kem') + '.eml';
+      return { a: a, name: name || 'dinh-kem', mime: mime, size: a.getSize() };
+    })
     .sort(function (x, y) { return x.size - y.size; }) // tổng dung lượng vượt giới hạn: ưu tiên file nhỏ
     .map(function (x) {
-      const out = { name: x.name, mime_type: x.a.getContentType(), size: x.size };
-      if (!CONFIG.ATTACHMENT_EXT.test(x.name)) { out.skipped = 'unsupported'; return out; }
+      const out = { name: x.name, mime_type: x.mime, size: x.size };
+      if (!isReadable_(x.name, x.mime)) { out.skipped = 'unsupported'; return out; }
       const b64len = Math.ceil(x.size / 3) * 4;
       if (x.size > CONFIG.ATTACHMENT_MAX_BYTES || b64len > budget) { out.skipped = 'too_large'; return out; }
       try {
@@ -292,24 +363,29 @@ function toAttachments_(m) {
 }
 
 function toReport_(m, thread) {
+  const atts = safeAttachments_(m);
+  const raw = rawIfAttachedMessage_(m, atts);
   let body = m.getPlainBody() || m.getBody() || '';
   if (body.length > CONFIG.MAX_BODY_CHARS) body = body.slice(0, CONFIG.MAX_BODY_CHARS) + '\n…[đã cắt bớt]';
   let messageId = '';
   try { messageId = m.getHeader('Message-ID') || ''; } catch (e) { /* bỏ qua */ }
-  return {
+  const report = {
     message_id: messageId || 'gmail:' + m.getId(),
     sender_email: m.getFrom(),
     sender_name: extractName_(m.getFrom()),
     subject: m.getSubject(),
     body: body,
     sent_at: m.getDate().toISOString(),
-    attachments: toAttachments_(m),
+    attachments: toAttachments_(atts),
+    raw_message: raw || undefined, // bỏ đi bên dưới nếu làm lô gửi quá giới hạn
     to: m.getTo(),
     cc: m.getCc(),
     thread_id: thread ? thread.getId() : '',
     labels: thread ? thread.getLabels().map(function (l) { return l.getName(); })
       .filter(function (n) { return n !== CONFIG.LABEL_NAME; }) : [],
   };
+  if (report.raw_message && JSON.stringify(report).length > CONFIG.REQUEST_MAX_CHARS) delete report.raw_message;
+  return report;
 }
 
 function extractEmail_(from) {

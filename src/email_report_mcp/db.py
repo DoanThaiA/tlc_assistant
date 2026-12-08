@@ -313,6 +313,7 @@ def init_db() -> None:
                CREATE INDEX IF NOT EXISTS idx_reports_category ON reports(category);
                CREATE INDEX IF NOT EXISTS idx_reports_thread ON reports(thread_id);"""
         )
+        _fix_quoted_senders(conn)
 
 
 def today() -> str:
@@ -607,6 +608,53 @@ def merge_attachments(rid: int, new: list[dict]) -> bool:
             _index_fts(conn, rid)
             _enqueue_ocr(conn, rid, queued)
         return changed
+
+
+def refresh_content(rid: int, body: str | None, sender_email: str | None = None,
+                    sender_name: str | None = None) -> bool:
+    """Email được gửi lại (Apps Script backfillEmails): cập nhật nội dung nếu bản mới ĐẦY ĐỦ HƠN bản đã lưu
+    (vd thư chuyển tiếp trước đây bị cắt mất thư gốc), sửa địa chỉ người gửi trước đây lưu kèm dấu nháy.
+    Email đã loại thì bỏ qua. Trả về True nếu có thay đổi."""
+    body = nfc(body) or ""
+    with connect() as conn:
+        row = conn.execute("SELECT status, body_text, sender_email, sender_name FROM reports WHERE id=?",
+                           (rid,)).fetchone()
+        if not row or row["status"] == "discarded":
+            return False
+        fields: dict[str, Any] = {}
+        old = row["body_text"] or ""
+        if body and body != old and len(body) > len(old):
+            fields["body_text"] = body
+        old_sender = row["sender_email"] or ""
+        if sender_email and old_sender != sender_email and old_sender.strip("\"'<> ").lower() == sender_email:
+            fields["sender_email"] = sender_email
+            if sender_name is not None and (row["sender_name"] or "").strip("\"' ").lower() in ("", sender_email):
+                fields["sender_name"] = nfc(sender_name) or None
+        if not fields:
+            return False
+        sets = ", ".join(f"{k}=?" for k in fields)
+        conn.execute(f"UPDATE reports SET {sets} WHERE id=?", (*fields.values(), rid))
+        _index_fts(conn, rid)
+        return True
+
+
+def _fix_quoted_senders(conn: sqlite3.Connection) -> None:
+    """Sửa dữ liệu cũ: sender_email lưu kèm dấu nháy ('"a@b.vn"') -> 'a@b.vn'; tên người gửi = chính địa chỉ
+    email (kèm nháy) -> bỏ trống để dùng tên nhân viên."""
+    rows = conn.execute(
+        """SELECT id, sender_email, sender_name FROM reports
+           WHERE sender_email LIKE '%"%' OR sender_email LIKE '%''%' OR sender_email LIKE '%<%'
+              OR sender_email LIKE '%>%'"""
+    ).fetchall()
+    for r in rows:
+        email = (r["sender_email"] or "").strip("\"'<> ").lower()
+        if not email or "@" not in email:
+            continue
+        name = r["sender_name"]
+        if name and name.strip("\"' ").lower() == email:
+            name = None
+        conn.execute("UPDATE reports SET sender_email=?, sender_name=? WHERE id=?", (email, name, r["id"]))
+        _index_fts(conn, r["id"])
 
 
 def _att_brief(atts: list[dict], max_chars: int) -> list[dict]:

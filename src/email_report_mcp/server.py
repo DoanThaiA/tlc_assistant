@@ -111,6 +111,9 @@ class ReportInput(BaseModel):
     )
     attachments: list[str | AttachmentInput] | None = Field(
         default=None, description="File đính kèm: tên file, hoặc object {name, mime_type, size, data(base64)}")
+    raw_message: str | None = Field(
+        default=None, description="Nguyên bản thư RFC 822 (base64) — chỉ Apps Script gửi, để lấy thư được chuyển "
+                                  "tiếp dạng tệp đính kèm; không cần dùng")
     to: str | None = Field(default=None, description="Người nhận")
     cc: str | None = Field(default=None, description="CC")
     thread_id: str | None = Field(default=None, description="Id luồng hội thoại (Gmail thread id)")

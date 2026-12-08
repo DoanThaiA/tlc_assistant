@@ -162,9 +162,12 @@ CHAPTERS: list[dict] = [
                    "**Loại bỏ** (khi tích chọn): xoá nội dung nhưng ghi nhớ để không nhập lại. **Xoá**: xoá hẳn, không "
                    "hoàn tác.",
                    "[Nhật ký nhập](#/imports): xem mỗi lần email được đưa vào hệ thống (bao nhiêu mới, trùng, lỗi)."),
-                p("**File đính kèm đọc được**: PDF, Word (.docx), Excel, PowerPoint (.pptx), CSV, văn bản; ảnh và PDF "
-                  "scan khi tính năng OCR đang bật. File quá lớn (trên 10 MB), file .doc/.ppt đời cũ, .zip, .heic chỉ "
-                  "lưu tên file."),
+                p("**File đính kèm đọc được**: PDF, Word (.docx và .doc đời cũ), Excel, PowerPoint (.pptx), RTF, "
+                  "OpenDocument, CSV, văn bản, file nén .zip, thư đính kèm (.eml/.msg — kể cả file bên trong); ảnh và "
+                  "PDF scan khi tính năng OCR đang bật. File quá lớn (trên 10 MB), .ppt đời cũ, .rar/.7z, .heic, file "
+                  "có mật khẩu chỉ lưu tên file."),
+                p("**Thư chuyển tiếp (forward)**: nội dung gồm lời nhắn của người chuyển tiếp, dòng "
+                  "\"===== THƯ ĐƯỢC CHUYỂN TIẾP =====\" rồi toàn bộ thư gốc (người gửi gốc, ngày, tiêu đề, nội dung)."),
             ]},
             {"id": "zalo", "title": "Nhóm Zalo (quan trọng nhất)", "blocks": [
                 p("Tại đây bạn quyết định trợ lý được đọc ở đâu và được trả lời ở đâu."),

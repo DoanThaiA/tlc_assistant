@@ -143,7 +143,7 @@ def unit() -> None:
     check(r["status"] == "no_text" and "OCR" in r["note"], "pdf scan (không có chữ) -> no_text, gợi ý OCR")
     r = A.extract("ds.csv", "", "Tên;Số lượng\nBàn;12\n".encode("utf-8-sig"))
     check(r["status"] == "ok" and "Bàn | 12" in r["text"], "csv dấu chấm phẩy, có BOM")
-    check(A.extract("a.zip", "", b"PK")["status"] == "unsupported", "zip -> chưa hỗ trợ")
+    check(A.extract("a.7z", "", b"7z-archive")["status"] == "unsupported", "7z -> chưa hỗ trợ")
     r = A.extract("hong.xlsx", "", b"khong phai file excel")
     check(r["status"] == "error" and r["note"], "file hỏng -> error, không làm hỏng cả lô")
     check(A.process("chi-ten.pdf") == {"name": "chi-ten.pdf", "status": "name_only"}, "chỉ có tên (client cũ)")

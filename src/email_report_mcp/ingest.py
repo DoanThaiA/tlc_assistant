@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import base64
 import hashlib
 import re
 from datetime import date, datetime, timedelta
@@ -16,42 +17,103 @@ from .config import settings
 # ---------------------------------------------------------------------------
 # Làm sạch nội dung
 # ---------------------------------------------------------------------------
+# Dòng mở đầu phần THƯ ĐƯỢC CHUYỂN TIẾP (Gmail, Apple Mail, Thunderbird, Gmail tiếng Việt...): luôn giữ phần sau
+_FORWARD_MARKERS = [
+    re.compile(r"^[-=_ ]*\s*Forwarded message\s*[-=_ ]*$", re.I),
+    re.compile(r"^[-=_ ]*\s*Forwarded Message\s*[-=_ ]*$", re.I),
+    re.compile(r"^Begin forwarded message\s*:?\s*$", re.I),
+    re.compile(r"^[-=_ ]*\s*(Thư|Tin nhắn|Email|Thông điệp)( đã| được)? chuyển tiếp\s*[-=_ ]*:?$", re.I),
+    re.compile(r"^[-=_ ]*\s*Chuyển tiếp thư\s*[-=_ ]*:?$", re.I),
+]
+# Dòng mở đầu phần thư cũ được trích dẫn (trả lời / chuyển tiếp kiểu Outlook). Thư trả lời: bỏ phần này
+# (thư cũ thường đã có riêng trong luồng); thư CHUYỂN TIẾP (tiêu đề Fw:/Fwd:/TR:...): giữ lại.
 _QUOTE_MARKERS = [
-    re.compile(r"^-{2,}\s*Original Message\s*-{2,}", re.I),
-    re.compile(r"^-{2,}\s*Forwarded message\s*-{2,}", re.I),
+    re.compile(r"^-{2,}\s*(Original Message|Thư gốc|Tin nhắn gốc)\s*-{2,}", re.I),
     re.compile(r"^On .{5,200} wrote:\s*$", re.I),
     re.compile(r"^Vào .{5,200} đã viết:\s*$", re.I),
     re.compile(r"^_{20,}\s*$"),
 ]
+# Khối tiêu đề thư cũ kiểu Outlook: "From: ..." rồi ngay sau là "Sent:/Date:/To:..." (cả tiếng Việt)
+_HEADER_FROM = re.compile(r"^\*?(From|Từ|Người gửi)\s*:\*?\s*\S", re.I)
+_HEADER_NEXT = re.compile(r"^\*?(Sent|Date|To|Đã gửi|Ngày|Ngày gửi|Đến|Gửi)\s*:\*?\s*\S", re.I)
+_FORWARD_SUBJECT = re.compile(r"^\s*(fwd?|tr|wg|rv|chuyển tiếp|ct)\s*(\[\d+\])?\s*:", re.I)
 _HTML_HINT = re.compile(r"<(html|body|div|p|br|table|span)\b", re.I)
+FORWARD_HEADING = "===== THƯ ĐƯỢC CHUYỂN TIẾP ====="
+
+
+_HTML_BLOCKS = ["p", "div", "tr", "li", "h1", "h2", "h3", "h4", "h5", "h6", "table", "blockquote", "pre", "hr",
+                "section", "article", "header", "footer", "ul", "ol", "dl", "dt", "dd", "address", "center"]
 
 
 def html_to_text(html: str) -> str:
+    """HTML -> văn bản: xuống dòng theo khối (đoạn, div, dòng bảng...), ô bảng nối bằng ' | ';
+    chữ in đậm / liên kết... nằm cùng dòng (trước đây mỗi thẻ bị tách thành 1 dòng)."""
+    from bs4 import Comment, NavigableString
+
     soup = BeautifulSoup(html, "html.parser")
-    for tag in soup(["style", "script", "head"]):
+    for tag in soup(["style", "script", "head", "title", "xml"]):
         tag.decompose()
+    for s in list(soup.find_all(string=True)):
+        if isinstance(s, Comment) or type(s) is not NavigableString:
+            continue
+        if s.find_parent("pre") is None:
+            s.replace_with(re.sub(r"[ \t\r\n]+", " ", str(s)))
     for br in soup.find_all("br"):
         br.replace_with("\n")
     for cell in soup.find_all(["td", "th"]):
         cell.append(" | ")
-    return soup.get_text("\n")
+    for tag in soup.find_all(_HTML_BLOCKS):
+        tag.insert_before("\n")
+        tag.insert_after("\n")
+    text = soup.get_text("")
+    return "\n".join(s.strip() for s in text.split("\n"))
 
 
-def clean_body(text: str) -> str:
+def is_forward_subject(subject: str | None) -> bool:
+    """Tiêu đề thư chuyển tiếp: 'Fw:', 'Fwd:', 'TR:', 'Chuyển tiếp:'... (KHÔNG tính 'RE: Fw: ...' = trả lời)."""
+    return bool(_FORWARD_SUBJECT.match(subject or ""))
+
+
+def _outlook_header_at(lines: list[str], i: int) -> bool:
+    """Dòng i là đầu khối 'From: ... / Sent: ... / To: ...' của thư cũ (Outlook chuyển tiếp / trả lời)."""
+    if not _HEADER_FROM.match(lines[i].strip()):
+        return False
+    nxt = [s.strip() for s in lines[i + 1:i + 5] if s.strip()]
+    return bool(nxt) and _HEADER_NEXT.match(nxt[0]) is not None
+
+
+def _squash(text: str) -> str:
+    text = re.sub(r"[ \t ]+", " ", text)
+    text = "\n".join(s.rstrip() for s in text.split("\n"))
+    return re.sub(r"\n\s*\n\s*\n+", "\n\n", text).strip()
+
+
+def clean_body(text: str, subject: str | None = None) -> str:
+    """Làm sạch nội dung thư.
+    - Thư CHUYỂN TIẾP (dòng 'Forwarded message' / 'Begin forwarded message', hoặc tiêu đề Fw:/Fwd: kèm khối
+      'From: / Sent:' kiểu Outlook): giữ cả lời nhắn của người chuyển tiếp lẫn TOÀN BỘ thư gốc (người gửi gốc,
+      ngày, tiêu đề, nội dung), phân cách bằng dòng FORWARD_HEADING.
+    - Thư trả lời: bỏ phần thư cũ được trích dẫn bên dưới (dòng 'On ... wrote:', '> ...')."""
     if _HTML_HINT.search(text or ""):
         text = html_to_text(text)
+    raw = (text or "").replace("\r\n", "\n").replace("\r", "\n").split("\n")
+    forward_subj = is_forward_subject(subject)
     lines: list[str] = []
-    for line in (text or "").replace("\r\n", "\n").replace("\r", "\n").split("\n"):
+    for i, line in enumerate(raw):
         s = line.strip()
-        if any(p.match(s) for p in _QUOTE_MARKERS):
-            break  # bỏ phần thư cũ được trích dẫn bên dưới
+        fwd_marker = any(p.match(s) for p in _FORWARD_MARKERS)
+        quote_marker = any(p.match(s) for p in _QUOTE_MARKERS)
+        if fwd_marker or (forward_subj and (quote_marker or _outlook_header_at(raw, i))):
+            # Giữ nguyên phần thư gốc (kể cả các thư cũ hơn nằm trong đó)
+            rest = raw[i + 1:] if (fwd_marker or quote_marker) else raw[i:]
+            head = _squash("\n".join(lines))
+            return ((head + "\n\n") if head else "") + FORWARD_HEADING + "\n" + _squash("\n".join(rest))
+        if quote_marker:
+            break  # thư trả lời: bỏ phần thư cũ được trích dẫn bên dưới
         if s.startswith(">"):
             continue
-        lines.append(line.rstrip())
-    out = "\n".join(lines)
-    out = re.sub(r"[ \t\u00a0]+", " ", out)
-    out = re.sub(r"\n\s*\n\s*\n+", "\n\n", out)
-    return out.strip()
+        lines.append(line)
+    return _squash("\n".join(lines))
 
 
 # ---------------------------------------------------------------------------
@@ -111,12 +173,28 @@ def parse_sent_at(value: str | None) -> datetime:
 _EMAIL_RE = re.compile(r"[^@\s<>]+@[^@\s<>]+\.[^@\s<>]+")
 
 
+def parse_sender(value: str) -> tuple[str, str]:
+    """'"Tên" <a@b.vn>' / '"a@b.vn" <a@b.vn>' / 'a@b.vn' -> (email chữ thường, tên). Ưu tiên địa chỉ trong <...>,
+    bỏ dấu nháy (trước đây '"a@b.vn" <a@b.vn>' bị lưu cả dấu nháy -> không khớp nhân viên)."""
+    from email.utils import parseaddr
+
+    value = (value or "").strip()
+    name, addr = parseaddr(value)
+    m = _EMAIL_RE.search(addr or "") or _EMAIL_RE.search(value)
+    if not m:
+        return "", ""
+    email = m.group(0).strip("\"'<>()[];,").lower()
+    name = (name or "").strip().strip("\"'").strip()
+    if name.lower() == email:
+        name = ""
+    return email, name
+
+
 def normalize(item: dict[str, Any], source: str | None) -> dict[str, Any]:
     sender = (item.get("sender_email") or "").strip()
-    m = _EMAIL_RE.search(sender)
-    if not m:
+    sender_email, parsed_name = parse_sender(sender)
+    if not sender_email:
         raise ValueError(f"sender_email không hợp lệ: {sender!r}")
-    sender_email = m.group(0).lower()
 
     subject = (item.get("subject") or "").strip()
     sent_dt = parse_sent_at(item.get("sent_at"))
@@ -125,19 +203,31 @@ def normalize(item: dict[str, Any], source: str | None) -> dict[str, Any]:
     else:
         rdate = date_from_subject(subject, sent_dt.date()) or sent_dt.date()
 
-    body = clean_body(item.get("body") or "")
+    body = clean_body(item.get("body") or "", subject)
     message_id = (item.get("message_id") or "").strip()
     if not message_id:
         # Không có Message-ID: tạo khoá chống trùng từ người gửi + thời điểm + tiêu đề
         key = f"{sender_email}|{sent_dt.isoformat()}|{db.norm(subject)}"
         message_id = "gen:" + hashlib.sha1(key.encode("utf-8")).hexdigest()
 
-    attachments = [att_mod.process(a) for a in (item.get("attachments") or [])]
+    attachments = att_mod.process_list(item.get("attachments") or [])
+    # Thư được chuyển tiếp DƯỚI DẠNG TỆP ĐÍNH KÈM mà Gmail không liệt kê trong getAttachments(): Apps Script gửi
+    # nguyên bản thư (raw_message, base64) -> lấy riêng các thư đính kèm bên trong
+    if item.get("raw_message"):
+        try:
+            extra = att_mod.attached_messages(base64.b64decode(str(item["raw_message"]), validate=False))
+        except Exception:  # noqa: BLE001
+            extra = []
+        have = {a.get("name") for a in attachments}
+        attachments += [a for a in extra if a.get("name") not in have]
+    sender_name = (item.get("sender_name") or "").strip().strip("\"'").strip()
+    if not sender_name or sender_name.lower() == sender_email:
+        sender_name = parsed_name
     return {
         "message_id": message_id,
         "source": source,
         "sender_email": sender_email,
-        "sender_name": (item.get("sender_name") or "").strip() or None,
+        "sender_name": sender_name or None,
         "subject": subject,
         "report_date": rdate.isoformat(),
         "sent_at": sent_dt.isoformat(timespec="seconds"),
@@ -162,7 +252,7 @@ def save_batch(items: list[dict[str, Any]], source: str | None, status: str = "k
     if len(items) > MAX_BATCH:
         raise ValueError(f"Tối đa {MAX_BATCH} báo cáo mỗi lần gửi, hãy chia nhỏ lô.")
     results: list[dict[str, Any]] = []
-    inserted = duplicate = failed = updated = 0
+    inserted = duplicate = failed = updated = body_updated = 0
     for i, item in enumerate(items):
         try:
             r = normalize(item, source)
@@ -185,6 +275,11 @@ def save_batch(items: list[dict[str, Any]], source: str | None, status: str = "k
                         and db.merge_attachments(old_id, r["attachments"])):
                     updated += 1
                     res["attachments_updated"] = True
+                # Gửi lại email cũ (backfillEmails) mà nội dung nay đầy đủ hơn (vd thư chuyển tiếp trước đây bị
+                # cắt mất thư gốc) -> cập nhật nội dung + sửa địa chỉ người gửi lưu sai
+                if old_id and db.refresh_content(old_id, r["body_text"], r["sender_email"], r["sender_name"]):
+                    body_updated += 1
+                    res["body_updated"] = True
                 results.append(res)
         except Exception as e:  # noqa: BLE001
             failed += 1
@@ -192,4 +287,4 @@ def save_batch(items: list[dict[str, Any]], source: str | None, status: str = "k
     if items:
         db.log_import(source, len(items), inserted, duplicate, failed)
     return {"received": len(items), "inserted": inserted, "duplicate": duplicate, "failed": failed,
-            "attachments_updated": updated, "results": results}
+            "attachments_updated": updated, "body_updated": body_updated, "results": results}

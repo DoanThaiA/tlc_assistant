@@ -277,10 +277,26 @@ Các hàm khác:
 - `backfillAttachments`: gửi lại nội dung file đính kèm của email **đã nhập trước đây** (mặc định 30 ngày,
   `BACKFILL_DAYS`). Server chỉ bổ sung văn bản file cho email đã có, không tạo trùng, bỏ qua email đã loại. Mỗi lần chạy
   ~4,5 phút; chạy lại tới khi log báo `Đã xong`. `resetBackfill` để quét lại từ đầu.
+- `backfillEmails`: gửi lại **toàn bộ** email đã nhập trong `BACKFILL_DAYS` ngày để server bổ sung phần trước đây đọc
+  thiếu: thư chuyển tiếp bị mất thư gốc, file `.doc` / `.rtf` / `.eml` / `.msg` / `.zip`, địa chỉ người gửi lưu kèm
+  dấu nháy. Server chỉ cập nhật khi nội dung mới **dài hơn** bản đã lưu, không tạo trùng, bỏ qua email đã loại. Chạy
+  lại tới khi log báo `Đã xong` (`body_updated` = số email được bổ sung nội dung).
 - `removeTriggers`: dừng tự động.
 
-**Cập nhật script cũ:** dán đè toàn bộ `Code.gs` mới, lưu, rồi chạy `backfillAttachments` (không cần chạy lại `setup`,
+**Cập nhật script cũ:** dán đè toàn bộ `Code.gs` mới, lưu, rồi chạy `backfillEmails` (không cần chạy lại `setup`,
 trigger cũ tự dùng code mới).
+
+### Thư chuyển tiếp (forward)
+
+- **Chuyển tiếp thường** (Gmail "Forwarded message", Outlook `Fw:` với khối `From: / Sent: / To: / Subject:`,
+  Apple Mail "Begin forwarded message", Outlook tiếng Việt `Từ: / Đã gửi:`): nội dung lưu gồm lời nhắn của người
+  chuyển tiếp, dòng `===== THƯ ĐƯỢC CHUYỂN TIẾP =====`, rồi **toàn bộ thư gốc** (người gửi gốc, ngày, tiêu đề, nội dung,
+  kể cả chuỗi trao đổi cũ bên trong). File đính kèm của thư gốc đi kèm thư chuyển tiếp nên được đọc như thường.
+- **Chuyển tiếp dưới dạng tệp đính kèm** (`.eml` / `.msg`): đọc người gửi, ngày, tiêu đề, nội dung thư gốc và **cả
+  file đính kèm bên trong** (mỗi file thành 1 mục riêng tên `<thư> › <file>`). Nếu Gmail không liệt kê thư đính kèm
+  trong `getAttachments()`, script gửi kèm nguyên bản thư (`raw_message`) để server tự tách.
+- **Thư trả lời** (`Re:`, kể cả `RE: Fw:`): như trước, bỏ phần thư cũ được trích dẫn (thư cũ thường đã có riêng trong
+  luồng, xem bằng `get_thread`).
 
 **Giới hạn của Google:** tổng thời gian chạy trigger mỗi ngày là 90 phút với Gmail cá nhân, 6 giờ với Google Workspace.
 Quét mỗi 1 phút tốn khoảng 30–50 phút/ngày. Với Gmail cá nhân nên đặt `TRIGGER_MINUTES: 5` cho an toàn,
@@ -295,11 +311,19 @@ Apps Script gửi nội dung file (base64) cho các định dạng server đọc
 | Định dạng | Đọc được |
 |---|---|
 | PDF | Có lớp chữ (xuất từ Word/Excel…). PDF **scan ảnh** → OCR (xem dưới) |
-| Word `.docx`, PowerPoint `.pptx` | Đoạn văn + bảng theo đúng thứ tự |
-| Excel `.xlsx` `.xlsm` `.xls` | Từng sheet, mỗi dòng `ô | ô | ô` (giá trị đã tính của công thức), tối đa 5.000 dòng/sheet |
+| Word `.docx` `.docm` `.dotx` | Đoạn văn + bảng theo đúng thứ tự, cả bảng lồng, khung chữ (text box), content control, chú thích; bỏ chữ đã xoá (track changes) |
+| Word 97-2003 `.doc` | Văn bản + bảng (`ô | ô`), chú thích, khung chữ |
+| PowerPoint `.pptx` | Chữ từng slide (cả hình nhóm), bảng, ghi chú người thuyết trình |
+| Excel `.xlsx` `.xlsm` `.xltx` `.xls` | Từng sheet (cả sheet ẩn), mỗi dòng `ô | ô | ô` (giá trị đã tính của công thức, ô % hiện `87.5%`), tối đa 5.000 dòng/sheet |
+| OpenDocument `.odt` `.ods` `.odp`, RTF | Văn bản + bảng |
+| Thư `.eml` / `.msg` (thư chuyển tiếp dạng tệp đính kèm) | Người gửi, ngày, tiêu đề, nội dung + từng file bên trong |
+| `.zip` | Danh sách file + đọc từng file bên trong (tối đa 30 file) |
 | CSV, TXT, MD, JSON, XML, HTML | Văn bản |
 | Ảnh `.jpg` `.png` `.gif` `.bmp` `.tiff` `.webp` | OCR (xem dưới). Ảnh < 15 KB (logo, chữ ký) bỏ qua |
-| `.doc` / `.ppt` đời cũ, `.heic`, zip… | Chỉ lưu tên file, ghi rõ lý do |
+| `.ppt` đời cũ, `.heic`, `.rar` / `.7z`, file có mật khẩu | Chỉ lưu tên file, ghi rõ lý do |
+
+Định dạng được nhận theo **nội dung file** chứ không chỉ theo đuôi: file đặt sai đuôi / không có đuôi, "file Excel"
+thật ra là bảng HTML (phần mềm kế toán xuất ra) vẫn đọc đúng.
 
 Giới hạn: file > 10 MB (Apps Script, `ATTACHMENT_MAX_BYTES`) hoặc > 15 MB (server) chỉ lưu tên; văn bản mỗi file tối
 đa 60.000 ký tự. Trang quản trị hiện từng file kèm trạng thái đọc và văn bản trích được.
@@ -493,7 +517,7 @@ uv run python tests/smoke_test.py
 
 Lệnh trên chạy kiểm thử đầu-cuối: dựng server HTTP thật trên CSDL tạm và gọi toàn bộ tool. Các kiểm thử khác:
 `tests/flow_test.py` (lọc + hỏi đáp email), `tests/zalo_test.py` (Zalo: thu thập, trả lời, điểm tin), `tests/admin_test.py`,
-`tests/attachments_test.py` (đọc file đính kèm + trang lịch sử trả lời), `tests/zalo_admin_test.py` (cấu hình hội
+`tests/attachments_test.py` (đọc file đính kèm + trang lịch sử trả lời), `tests/forward_test.py` (thư chuyển tiếp, thư đính kèm .eml/.msg, .doc/RTF/zip...), `tests/zalo_admin_test.py` (cấu hình hội
 thoại Zalo trên trang quản trị), `tests/ocr_test.py` (OCR với server OCR.space giả, không tốn lượt),
 `tests/zalo_images_test.py` (ảnh Zalo: tải ảnh, chặn tên miền lạ, OCR, Claude tự đọc).
 
