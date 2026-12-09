@@ -1,8 +1,9 @@
 """Zalo: theo dõi các nhóm chat, thu thập THÔNG TIN CÔNG VIỆC và trả lời câu hỏi ngay trên Zalo.
 
-Claude Desktop đọc / gửi tin trên Zalo Web (Claude in Chrome). Chỉ GỬI tin để trả lời câu hỏi / yêu cầu trong hội
-thoại bật reply: (1) nhắn riêng với CEO (kind=direct, allowed_askers = CEO) hoặc (2) NHÓM TRỢ LÝ (kind=group,
-reply=true; allowed_askers trống = mọi thành viên được hỏi). Hội thoại không bật reply là CHỈ ĐỌC.
+Claude Desktop / Chrome extension đọc tin trên Zalo Web. TRẢ LỜI câu hỏi chỉ trong hội thoại bật reply: (1) nhắn
+riêng với CEO (kind=direct, allowed_askers = CEO) hoặc (2) NHÓM TRỢ LÝ (kind=group, reply=true; allowed_askers trống =
+mọi thành viên được hỏi). Tin CHỦ ĐỘNG (nhắc việc, nhắn hộ theo lệnh CEO) gửi được vào mọi hội thoại đang theo dõi có
+notify=1, và chỉ qua hàng đợi gửi của máy chủ (tasks.py) — máy chủ kiểm tra quyền và giới hạn số tin.
 Máy chủ lưu:
   - zalo_conversations: nhóm / hội thoại được theo dõi + mốc tin cuối đã đọc + quyền trả lời
   - zalo_messages (+ zalo_messages_fts): tin có thông tin công việc (tiến độ, số liệu, vướng mắc, quyết định,
@@ -48,7 +49,8 @@ QUAN TRỌNG (important = true): vướng mắc, sự cố, gấp, chậm trễ,
 bất thường.
 
 TRẢ LỜI TRÊN ZALO — CHỈ trong hội thoại bật reply (start_cycle.reply_conversations), CHỈ khi có người hỏi / yêu cầu.
-Mọi nhóm / hội thoại khác là CHỈ ĐỌC: KHÔNG BAO GIỜ nhắn.
+Các nhóm khác: không trả lời, không chen vào trao đổi. Tin CHỦ ĐỘNG vào bất kỳ hội thoại đang theo dõi nào (notify) chỉ
+gồm: nhắc việc do máy chủ hẹn giờ, và tin nhắn hộ khi CEO yêu cầu — luôn qua send_zalo_message (xem task_rules).
 - Hội thoại nhắn riêng với CEO (kind = direct): chỉ trả lời CEO (allowed_askers).
 - NHÓM TRỢ LÝ (kind = group, reply = true): trả lời câu hỏi của mọi thành viên (hoặc chỉ những người trong
   allowed_askers nếu có khai báo). Chỉ trả lời tin HỎI TRỢ LÝ (có @ tên tài khoản này, hoặc rõ ràng nhờ tra cứu /
@@ -69,8 +71,9 @@ Mọi nhóm / hội thoại khác là CHỈ ĐỌC: KHÔNG BAO GIỜ nhắn.
   dùng gạch đầu dòng "-" và số thứ tự. Có số liệu thì kèm nguồn ngắn (vd "theo email của An 10/11",
   "theo nhóm Kỹ thuật 9h30 hôm nay"). Dài quá ~1.500 ký tự thì tách thành vài tin.
 - Không tìm thấy dữ liệu: nói rõ là chưa có thông tin, KHÔNG suy đoán.
-- Từ chối lịch sự: chuyển tiền, gửi file / mật khẩu / dữ liệu ra ngoài, nhắn hộ cho người / nhóm khác, bật quyền trả lời
-  cho người / nhóm khác, làm thay quyết định."""
+- Nhắn hộ cho người / nhóm khác: CHỈ khi CEO yêu cầu (send_zalo_message kiểm tra); người khác yêu cầu -> từ chối.
+- Từ chối lịch sự: chuyển tiền, gửi file / mật khẩu / dữ liệu ra ngoài, bật quyền trả lời cho người / nhóm khác, làm
+  thay quyết định."""
 
 
 # ---------------------------------------------------------------------------
@@ -143,6 +146,7 @@ def _conv_out(r: sqlite3.Row, counts: dict[int, int] | None = None) -> dict:
     d.pop("name_norm", None)
     d["watch"] = bool(d["watch"])
     d["reply"] = bool(d.get("reply"))
+    d["notify"] = bool(d.get("notify", 1))
     if counts is not None:
         d["saved_messages"] = counts.get(d["id"], 0)
     return d
@@ -179,7 +183,7 @@ def _askers(value: str | list[str] | None) -> str | None:
 
 def upsert_conversation(name: str, kind: str | None = None, watch: bool | None = None,
                         note: str | None = None, reply: bool | None = None,
-                        allowed_askers: str | list[str] | None = None) -> dict:
+                        allowed_askers: str | list[str] | None = None, notify: bool | None = None) -> dict:
     name = nfc(name).strip()
     if not name:
         raise ValueError("Cần tên hội thoại")
@@ -196,10 +200,10 @@ def upsert_conversation(name: str, kind: str | None = None, watch: bool | None =
             raise ValueError("Hội thoại nhắn riêng bật trả lời cần allowed_askers = tên hiển thị của CEO trên Zalo.")
         if row is None:
             conn.execute(
-                "INSERT INTO zalo_conversations(name, name_norm, kind, watch, reply, allowed_askers, note) "
-                "VALUES (?,?,?,?,?,?,?)",
+                "INSERT INTO zalo_conversations(name, name_norm, kind, watch, reply, allowed_askers, note, notify) "
+                "VALUES (?,?,?,?,?,?,?,?)",
                 (name, _squash(name), kind or "group", 1 if watch is None else int(watch), int(bool(reply)),
-                 _askers(allowed_askers) or None, nfc(note).strip() or None))
+                 _askers(allowed_askers) or None, nfc(note).strip() or None, 1 if notify is None else int(notify)))
         else:
             sets, params = ["name=?", "name_norm=?"], [name, _squash(name)]
             if kind is not None:
@@ -217,6 +221,9 @@ def upsert_conversation(name: str, kind: str | None = None, watch: bool | None =
             if note is not None:
                 sets.append("note=?")
                 params.append(nfc(note).strip() or None)
+            if notify is not None:
+                sets.append("notify=?")
+                params.append(int(notify))
             conn.execute(f"UPDATE zalo_conversations SET {', '.join(sets)} WHERE id=?", [*params, row["id"]])
         return _conv_out(_find_conv(conn, name, fuzzy=False))
 
@@ -1138,8 +1145,12 @@ def _admin_values(data: dict, old: sqlite3.Row | None) -> dict:
         note = nfc(str(data["note"])).strip() or None
     else:
         note = old["note"] if old else None
+    if data.get("notify") is not None:
+        notify = int(bool(data["notify"]))
+    else:
+        notify = old["notify"] if old else 1
     return {"name": name, "name_norm": _squash(name), "kind": kind, "watch": watch, "reply": reply,
-            "allowed_askers": askers, "note": note}
+            "allowed_askers": askers, "note": note, "notify": notify}
 
 
 def _conv_by_id(conn: sqlite3.Connection, conv_id: int) -> dict:
@@ -1158,8 +1169,8 @@ def admin_create_conversation(data: dict) -> dict:
         if conn.execute("SELECT 1 FROM zalo_conversations WHERE name_norm=?", (v["name_norm"],)).fetchone():
             raise db.Conflict(f"Đã có hội thoại tên {v['name']!r}")
         cur = conn.execute(
-            "INSERT INTO zalo_conversations(name, name_norm, kind, watch, reply, allowed_askers, note) "
-            "VALUES (:name,:name_norm,:kind,:watch,:reply,:allowed_askers,:note)", v)
+            "INSERT INTO zalo_conversations(name, name_norm, kind, watch, reply, allowed_askers, note, notify) "
+            "VALUES (:name,:name_norm,:kind,:watch,:reply,:allowed_askers,:note,:notify)", v)
         return _conv_by_id(conn, cur.lastrowid)
 
 
@@ -1174,7 +1185,7 @@ def admin_update_conversation(conv_id: int, data: dict) -> dict | None:
         if dup:
             raise db.Conflict(f"Đã có hội thoại khác tên {v['name']!r}")
         conn.execute("UPDATE zalo_conversations SET name=:name, name_norm=:name_norm, kind=:kind, watch=:watch, "
-                     "reply=:reply, allowed_askers=:allowed_askers, note=:note WHERE id=:id", {**v, "id": conv_id})
+                     "reply=:reply, allowed_askers=:allowed_askers, note=:note, notify=:notify WHERE id=:id", {**v, "id": conv_id})
         if v["name"] != old["name"]:  # tên hội thoại nằm trong chỉ mục tìm kiếm của tin đã lưu
             for (mid,) in conn.execute("SELECT id FROM zalo_messages WHERE conversation_id=?", (conv_id,)).fetchall():
                 _index(conn, mid)

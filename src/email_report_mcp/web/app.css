@@ -359,6 +359,8 @@ dialog::backdrop { background: rgba(2, 6, 23, .5); backdrop-filter: blur(2px); }
 .seg.warn, .dot.warn { background: var(--warn); }
 .seg.primary, .dot.primary { background: var(--primary); }
 .dot.muted { background: var(--muted); }
+.dot.danger { background: var(--danger); }
+.danger-text { color: var(--danger); font-weight: 600; }
 .legend { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; margin-bottom: 4px; }
 .dot { display: inline-block; width: 9px; height: 9px; border-radius: 3px; margin-left: 8px; flex: none; }
 .legend .dot:first-child { margin-left: 0; }

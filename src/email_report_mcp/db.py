@@ -179,6 +179,83 @@ CREATE TABLE IF NOT EXISTS zalo_images (
 );
 CREATE INDEX IF NOT EXISTS idx_zalo_images_msg ON zalo_images(message_id);
 CREATE INDEX IF NOT EXISTS idx_zalo_images_queue ON zalo_images(status, next_try_at);
+
+-- ===== CÔNG VIỆC & NHẮC VIỆC (xem tasks.py) =====
+-- Việc trợ lý theo dõi: sếp giao cho nhân viên, việc chờ CEO, chờ phản hồi, việc giao cho trợ lý, nhắc hẹn
+CREATE TABLE IF NOT EXISTS work_tasks (
+    id                    INTEGER PRIMARY KEY,
+    type                  TEXT NOT NULL DEFAULT 'giao_viec',  -- giao_viec | sep_can_lam | cho_phan_hoi | tro_ly_lam | nhac_hen
+    title                 TEXT NOT NULL,                      -- việc gì (ngắn gọn)
+    detail                TEXT,                               -- nguyên văn / chi tiết
+    assigner              TEXT,                               -- người giao
+    assignee              TEXT,                               -- người làm (nhiều người cách nhau dấu phẩy)
+    assignee_employee_id  INTEGER REFERENCES employees(id) ON DELETE SET NULL,
+    mentions              TEXT,                               -- JSON [tên Zalo cần @ khi nhắc]
+    conversation_id       INTEGER REFERENCES zalo_conversations(id) ON DELETE SET NULL,  -- nơi giao việc
+    remind_conversation_id INTEGER REFERENCES zalo_conversations(id) ON DELETE SET NULL, -- nơi nhắc (trống = tự chọn)
+    source                TEXT NOT NULL DEFAULT 'zalo',       -- zalo | email | ceo | admin
+    source_zalo_id        INTEGER REFERENCES zalo_messages(id) ON DELETE SET NULL,
+    source_report_id      INTEGER REFERENCES reports(id) ON DELETE SET NULL,
+    source_reply_id       INTEGER REFERENCES zalo_replies(id) ON DELETE SET NULL,
+    authorized            INTEGER NOT NULL DEFAULT 0,         -- 1 = do CEO / người được ra lệnh yêu cầu
+    dedupe_key            TEXT UNIQUE,
+    priority              TEXT NOT NULL DEFAULT 'normal',     -- normal | high
+    status                TEXT NOT NULL DEFAULT 'open',       -- open | in_progress | done | cancelled
+    needs_confirm         INTEGER NOT NULL DEFAULT 0,         -- 1 = trợ lý chưa chắc (chưa nhắc tới khi xác nhận)
+    due_at                TEXT,                               -- hạn, ISO 8601
+    due_text              TEXT,                               -- nguyên văn hạn: "trước 5h chiều mai"
+    remind_plan           TEXT,                               -- JSON [ISO] các mốc nhắc còn lại
+    next_remind_at        TEXT,
+    remind_count          INTEGER NOT NULL DEFAULT 0,
+    last_reminded_at      TEXT,
+    escalated_at          TEXT,                               -- đã báo CEO việc quá hạn
+    job_fired_at          TEXT,                               -- việc của trợ lý: đã gọi routine lúc nào
+    done_at               TEXT,
+    done_note             TEXT,
+    created_at            TEXT NOT NULL,
+    updated_at            TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_work_tasks_status ON work_tasks(status, due_at);
+CREATE INDEX IF NOT EXISTS idx_work_tasks_remind ON work_tasks(status, next_remind_at);
+
+CREATE VIRTUAL TABLE IF NOT EXISTS work_tasks_fts USING fts5(
+    title, detail, people, tokenize = 'unicode61 remove_diacritics 2'
+);
+
+CREATE TABLE IF NOT EXISTS work_task_events (
+    id       INTEGER PRIMARY KEY,
+    task_id  INTEGER NOT NULL REFERENCES work_tasks(id) ON DELETE CASCADE,
+    at       TEXT NOT NULL,
+    type     TEXT NOT NULL,   -- created | updated | reminded | escalated | progress | done | cancelled | reopened | note | job_due
+    actor    TEXT,
+    detail   TEXT
+);
+CREATE INDEX IF NOT EXISTS idx_work_task_events_task ON work_task_events(task_id, id);
+
+-- Hàng đợi tin trợ lý GỬI lên Zalo (trả lời, nhắn hộ, nhắc việc, điểm việc). Chrome extension (hoặc Claude in
+-- Chrome) lấy tin -> gửi đúng hội thoại -> báo kết quả.
+CREATE TABLE IF NOT EXISTS zalo_outbox (
+    id               INTEGER PRIMARY KEY,
+    conversation_id  INTEGER NOT NULL REFERENCES zalo_conversations(id) ON DELETE CASCADE,
+    kind             TEXT NOT NULL,              -- reply | relay | reminder | overdue | digest | job
+    text             TEXT NOT NULL,
+    mentions         TEXT,                       -- JSON [tên Zalo cần @]
+    task_ids         TEXT,                       -- JSON [id việc liên quan]
+    reply_id         INTEGER REFERENCES zalo_replies(id) ON DELETE SET NULL,
+    requested_by     TEXT,                       -- ai yêu cầu (nhắn hộ) / "trợ lý" (tự động)
+    dedupe_key       TEXT UNIQUE,
+    status           TEXT NOT NULL DEFAULT 'queued',  -- queued | sending | sent | failed | cancelled | expired
+    send_after       TEXT NOT NULL,
+    expires_at       TEXT,
+    attempts         INTEGER NOT NULL DEFAULT 0,
+    locked_until     TEXT,
+    locked_by        TEXT,
+    error            TEXT,
+    created_at       TEXT NOT NULL,
+    sent_at          TEXT
+);
+CREATE INDEX IF NOT EXISTS idx_zalo_outbox_status ON zalo_outbox(status, send_after);
+CREATE INDEX IF NOT EXISTS idx_zalo_outbox_conv ON zalo_outbox(conversation_id, sent_at);
 """
 
 # Cột thêm sau (tự migrate CSDL cũ). Email cũ mặc định "kept".
@@ -301,9 +378,15 @@ def init_db() -> None:
             conn.execute("ALTER TABLE zalo_conversations DROP COLUMN auto_reply")
         conn.executescript(SCHEMA)
         conv_cols = {r["name"] for r in conn.execute("PRAGMA table_info(zalo_conversations)")}
-        for col, ddl in (("reply", "INTEGER NOT NULL DEFAULT 0"), ("allowed_askers", "TEXT")):
+        # notify = trợ lý được CHỦ ĐỘNG gửi tin vào hội thoại (nhắc việc, nhắn hộ theo lệnh CEO). Mặc định bật cho
+        # mọi hội thoại đang theo dõi; tắt riêng từng hội thoại trên trang quản trị.
+        for col, ddl in (("reply", "INTEGER NOT NULL DEFAULT 0"), ("allowed_askers", "TEXT"),
+                         ("notify", "INTEGER NOT NULL DEFAULT 1")):
             if col not in conv_cols:
                 conn.execute(f"ALTER TABLE zalo_conversations ADD COLUMN {col} {ddl}")
+        emp_cols = {r["name"] for r in conn.execute("PRAGMA table_info(employees)")}
+        if "zalo_name" not in emp_cols:  # tên hiển thị trên Zalo, để hiểu "anh Dũng" là ai và @ đúng người
+            conn.execute("ALTER TABLE employees ADD COLUMN zalo_name TEXT")
         have = {r["name"] for r in conn.execute("PRAGMA table_info(reports)")}
         for col, ddl in _NEW_REPORT_COLUMNS.items():
             if col not in have:
@@ -404,7 +487,7 @@ def upsert_employee(email: str, name: str, department: str | None = None, active
 
 
 def list_employees(include_inactive: bool = False) -> list[dict]:
-    sql = "SELECT id, email, name, department, active FROM employees"
+    sql = "SELECT id, email, name, department, zalo_name, active FROM employees"
     if not include_inactive:
         sql += " WHERE active=1"
     sql += " ORDER BY department, name"
@@ -428,7 +511,11 @@ def _clean_employee(data: dict[str, Any]) -> dict[str, Any]:
     if not name:
         raise ValueError("Họ tên không được để trống")
     dept = nfc(data.get("department")).strip() or None
-    return {"email": email, "name": name, "department": dept, "active": 1 if data.get("active", True) else 0}
+    zname = nfc(data.get("zalo_name")).strip() or None
+    if zname and len(zname) > 120:
+        raise ValueError("Tên Zalo quá dài")
+    return {"email": email, "name": name, "department": dept, "zalo_name": zname,
+            "active": 1 if data.get("active", True) else 0}
 
 
 def admin_list_employees(q: str | None = None, include_inactive: bool = True) -> list[dict]:
@@ -436,10 +523,11 @@ def admin_list_employees(q: str | None = None, include_inactive: bool = True) ->
     if not include_inactive:
         where.append("e.active = 1")
     if q and q.strip():
-        where.append("(e.email LIKE ? OR norm(e.name) LIKE ? OR norm(COALESCE(e.department,'')) LIKE ?)")
-        params += [f"%{q.strip().lower()}%", f"%{norm(q.strip())}%", f"%{norm(q.strip())}%"]
+        where.append("(e.email LIKE ? OR norm(e.name) LIKE ? OR norm(COALESCE(e.department,'')) LIKE ? "
+                     "OR norm(COALESCE(e.zalo_name,'')) LIKE ?)")
+        params += [f"%{q.strip().lower()}%", f"%{norm(q.strip())}%", f"%{norm(q.strip())}%", f"%{norm(q.strip())}%"]
     w = (" WHERE " + " AND ".join(where)) if where else ""
-    sql = f"""SELECT e.id, e.email, e.name, e.department, e.active, e.created_at,
+    sql = f"""SELECT e.id, e.email, e.name, e.department, e.zalo_name, e.active, e.created_at,
                      (SELECT COUNT(*) FROM reports r WHERE r.sender_email = e.email AND r.status='kept') AS report_count,
                      (SELECT MAX(report_date) FROM reports r WHERE r.sender_email = e.email AND r.status='kept')
                         AS last_report_date
@@ -459,8 +547,8 @@ def create_employee(data: dict[str, Any]) -> dict:
     with connect() as conn:
         try:
             cur = conn.execute(
-                "INSERT INTO employees(email, name, department, active) VALUES (?,?,?,?)",
-                (e["email"], e["name"], e["department"], e["active"]),
+                "INSERT INTO employees(email, name, department, zalo_name, active) VALUES (?,?,?,?,?)",
+                (e["email"], e["name"], e["department"], e["zalo_name"], e["active"]),
             )
         except sqlite3.IntegrityError as ex:
             raise Conflict(f"Email {e['email']} đã có trong danh sách") from ex
@@ -476,8 +564,8 @@ def update_employee(emp_id: int, data: dict[str, Any]) -> dict | None:
     with connect() as conn:
         try:
             conn.execute(
-                "UPDATE employees SET email=?, name=?, department=?, active=? WHERE id=?",
-                (e["email"], e["name"], e["department"], e["active"], emp_id),
+                "UPDATE employees SET email=?, name=?, department=?, zalo_name=?, active=? WHERE id=?",
+                (e["email"], e["name"], e["department"], e["zalo_name"], e["active"], emp_id),
             )
         except sqlite3.IntegrityError as ex:
             raise Conflict(f"Email {e['email']} đã thuộc nhân viên khác") from ex

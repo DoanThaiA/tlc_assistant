@@ -25,7 +25,7 @@ import anyio
 from starlette.requests import Request
 from starlette.responses import JSONResponse, Response
 
-from . import db, guide, ingest, users, zalo
+from . import db, guide, ingest, tasks, users, zalo
 from .config import settings
 
 COOKIE = "erm_session"
@@ -733,6 +733,109 @@ async def zalo_rules_put(request: Request) -> Any:
 
 
 # ---------------------------------------------------------------------------
+# Công việc & nhắc việc, hàng đợi gửi Zalo (outbox)
+# ---------------------------------------------------------------------------
+def _actor(request: Request) -> str:
+    u = current_user(request) or {}
+    return u.get("name") or u.get("username") or "quản trị"
+
+
+def _optbool(request: Request, name: str) -> bool | None:
+    v = (request.query_params.get(name) or "").lower()
+    return True if v in ("1", "true") else False if v in ("0", "false") else None
+
+
+@api
+async def tasks_list(request: Request) -> Any:
+    res = await _run(lambda: tasks.list_tasks(
+        _q(request, "status") or "active", _q(request, "type"), _q(request, "assignee"), None, _q(request, "q"),
+        _q(request, "due_from"), _q(request, "due_to"), _optbool(request, "needs_confirm"), _q(request, "source"),
+        _int(request, "limit", 50), _int(request, "offset", 0), _int(request, "conversation_id", 0) or None, False))
+    res["stats"] = await _run(tasks.admin_stats)
+    return res
+
+
+@api
+async def task_create(request: Request) -> Any:
+    data = await _body(request)
+    data["source"] = "admin"
+    res = await _run(tasks.save_tasks, [data], _actor(request))
+    if res["errors"]:
+        raise ValueError(res["errors"][0]["error"])
+    if res["duplicates"]:
+        raise db.Conflict(f"Đã có việc #{res['duplicates'][0]['task_id']} giống hệt đang mở")
+    return _json(await _run(tasks.get_task, res["created"][0]["id"]), 201)
+
+
+@api
+async def task_get(request: Request) -> Any:
+    t = await _run(tasks.get_task, int(request.path_params["id"]))
+    if not t:
+        raise NotFound("Không tìm thấy việc")
+    return t
+
+
+@api
+async def task_update(request: Request) -> Any:
+    tid = int(request.path_params["id"])
+    if not await _run(tasks.get_task, tid):
+        raise NotFound("Không tìm thấy việc")
+    await _run(tasks.update_task, tid, await _body(request), _actor(request))
+    return await _run(tasks.get_task, tid)
+
+
+@api
+async def task_delete(request: Request) -> Any:
+    tid = int(request.path_params["id"])
+    if not await _run(tasks.delete_task, tid):
+        raise NotFound("Không tìm thấy việc")
+    return {"deleted": 1, "id": tid}
+
+
+@api
+async def task_settings_get(_: Request) -> Any:
+    return await _run(tasks.admin_settings)
+
+
+@api
+async def task_settings_put(request: Request) -> Any:
+    return await _run(tasks.admin_save_settings, await _body(request))
+
+
+@api
+async def outbox_list(request: Request) -> Any:
+    return await _run(lambda: tasks.list_outbox(_q(request, "status"), _int(request, "conversation_id", 0) or None,
+                                                _q(request, "kind"), _int(request, "limit", 50),
+                                                _int(request, "offset", 0)))
+
+
+@api
+async def outbox_cancel(request: Request) -> Any:
+    return await _run(tasks.mark_outbox, int(request.path_params["id"]), "cancelled", f"Huỷ bởi {_actor(request)}")
+
+
+@api
+async def outbox_retry(request: Request) -> Any:
+    return await _run(tasks.retry_outbox, int(request.path_params["id"]))
+
+
+@api
+async def outbox_claim(request: Request) -> Any:
+    """Chrome extension lấy tin tới giờ gửi: {limit, worker, conversation}. Tin được khoá 5 phút."""
+    data = await _body(request)
+    limit = int(data.get("limit") or 5)
+    return await _run(tasks.claim_outbox, limit, str(data.get("worker") or "extension"), data.get("conversation"))
+
+
+@api
+async def outbox_result(request: Request) -> Any:
+    """Chrome extension báo kết quả gửi: {status: sent | failed, error}."""
+    data = await _body(request)
+    return await _run(tasks.mark_outbox, int(request.path_params["id"]), str(data.get("status") or ""),
+                      data.get("error"), str(data.get("worker") or "extension"))
+
+
+# ---------------------------------------------------------------------------
 def register(mcp: Any) -> None:
     route = mcp.custom_route
     route("/", methods=["GET"])(index)
@@ -782,6 +885,18 @@ def register(mcp: Any) -> None:
     route("/api/zalo/messages/{id:int}", methods=["PUT"])(zalo_message_update)
     route("/api/zalo/rules", methods=["GET"])(zalo_rules_get)
     route("/api/zalo/rules", methods=["PUT"])(zalo_rules_put)
+    route("/api/tasks", methods=["GET"])(tasks_list)
+    route("/api/tasks", methods=["POST"])(task_create)
+    route("/api/tasks/settings", methods=["GET"])(task_settings_get)
+    route("/api/tasks/settings", methods=["PUT"])(task_settings_put)
+    route("/api/tasks/{id:int}", methods=["GET"])(task_get)
+    route("/api/tasks/{id:int}", methods=["PUT"])(task_update)
+    route("/api/tasks/{id:int}", methods=["DELETE"])(task_delete)
+    route("/api/outbox", methods=["GET"])(outbox_list)
+    route("/api/outbox/claim", methods=["POST"])(outbox_claim)
+    route("/api/outbox/{id:int}/result", methods=["POST"])(outbox_result)
+    route("/api/outbox/{id:int}/cancel", methods=["POST"])(outbox_cancel)
+    route("/api/outbox/{id:int}/retry", methods=["POST"])(outbox_retry)
     route("/api/employees", methods=["GET"])(employees_list)
     route("/api/employees", methods=["POST"])(employee_create)
     route("/api/employees/import", methods=["POST"])(employees_import)

@@ -172,9 +172,10 @@ CHAPTERS: list[dict] = [
             {"id": "zalo", "title": "Nhóm Zalo (quan trọng nhất)", "blocks": [
                 p("Tại đây bạn quyết định trợ lý được đọc ở đâu và được trả lời ở đâu."),
                 table(["Chế độ", "Trợ lý làm gì", "Dùng cho"],
-                      ["Trợ lý được trả lời", "Đọc và trả lời khi có người hỏi. Đây là nơi duy nhất trợ lý gửi tin.",
+                      ["Trợ lý được trả lời", "Đọc và trả lời khi có người hỏi / @ trợ lý.",
                        "Nhắn riêng với giám đốc; nhóm hỏi đáp trợ lý"],
-                      ["Chỉ đọc", "Đọc, lưu thông tin công việc. Không bao giờ gửi tin.", "Các nhóm công việc"],
+                      ["Chỉ đọc", "Đọc, lưu thông tin công việc, không trả lời câu hỏi. Vẫn gửi tin nhắc việc / nhắn "
+                       "hộ nếu bật **Nhắn chủ động**.", "Các nhóm công việc"],
                       ["Ngừng theo dõi", "Không đọc nữa. Dữ liệu cũ vẫn giữ.", "Nhóm không còn cần"]),
                 img("zalo", "Trang Hội thoại Zalo"),
                 h("Thêm một hội thoại"),
@@ -184,6 +185,8 @@ CHAPTERS: list[dict] = [
                    "**Chế độ**: chọn 1 trong 3 chế độ ở bảng trên.",
                    "**Ai được hỏi trợ lý** (chỉ hiện khi được trả lời): mỗi dòng một tên, nên ghi đầy đủ tên Zalo. Nhắn "
                    "riêng thì bắt buộc nhập. Nhóm để trống nghĩa là mọi thành viên đều hỏi được.",
+                   "**Nhắn chủ động** (mặc định bật): cho trợ lý gửi tin nhắc việc được giao trong hội thoại này và "
+                   "tin nhắn hộ khi giám đốc yêu cầu. Bỏ tích nếu không muốn trợ lý nhắn gì vào đây.",
                    "**Ghi chú cho trợ lý** (không bắt buộc): nhóm này là gì, cần chú ý thông tin gì, xưng hô thế nào.",
                    "Đọc dòng tóm tắt cuối bảng để kiểm tra, rồi bấm **Thêm**."),
                 img("zalo-form", "Hộp thêm hội thoại Zalo"),
@@ -194,6 +197,33 @@ CHAPTERS: list[dict] = [
                 h("Quy tắc thu thập & trả lời (cuối trang)"),
                 p("Dặn trợ lý tin nào cần lưu, trả lời thế nào, thông tin gì không được nói trong nhóm. Sửa xong bấm "
                   "**Lưu quy tắc**. Nút **Khôi phục mặc định** chỉ điền lại nội dung gốc, vẫn phải bấm Lưu."),
+            ]},
+            {"id": "cong-viec", "title": "Việc & nhắc việc", "blocks": [
+                p("Danh sách việc trợ lý ghi nhận: sếp giao trong nhóm Zalo, email cần xử lý, việc giám đốc nhờ trợ lý. "
+                  "Máy chủ tự nhắc theo hạn, nên tin nhắc đi đúng giờ."),
+                table(["Loại", "Ví dụ", "Trợ lý nhắc ai"],
+                      ["Giao việc", "“Dũng gửi báo giá Hoà Phát trước 5h chiều thứ 6”",
+                       "Người làm (@ trong nhóm đã giao); quá hạn thì báo giám đốc"],
+                      ["CEO cần làm", "Email xin giám đốc duyệt đề xuất", "Giám đốc (nhắn riêng)"],
+                      ["Chờ phản hồi", "“Chờ Infoplus gửi lại hợp đồng”", "Giám đốc"],
+                      ["Trợ lý làm", "“17h tổng hợp doanh số tuần gửi anh”", "Tới giờ trợ lý tự làm rồi gửi kết quả"],
+                      ["Nhắc hẹn", "“Nhắc BLĐ họp giao ban 9h sáng mai”", "Hội thoại được chỉ định, trước 15 phút"]),
+                ul("Các ô số ở đầu trang: bấm để lọc nhanh việc đang mở, quá hạn, cần xác nhận, đã xong.",
+                   "**Cần xác nhận**: trợ lý chưa chắc người làm hoặc hạn — chưa nhắc. Bấm **Sửa** để bổ sung.",
+                   "Bấm một dòng để xem chi tiết: tin gốc, các lần đã nhắc, tin đã gửi lên Zalo.",
+                   "**Xong** / **Huỷ việc** / **Mở lại** ngay trên trang, hoặc giám đốc nhắn trợ lý “xong #12”, "
+                   "“dời #12 sang thứ 2”.",
+                   "Cột **Tên trên Zalo** ở trang [Nhân viên](#/employees) giúp trợ lý hiểu “anh Dũng” là ai và @ đúng "
+                   "người."),
+                h("Cài đặt nhắc việc (cuối trang)"),
+                ul("Nhắc trước hạn bao lâu, giờ nhắc sáng ngày đến hạn, tối đa số lần nhắc.",
+                   "Báo giám đốc khi quá hạn bao lâu; giờ gửi điểm việc buổi sáng và tổng kết cuối ngày.",
+                   "Giờ không làm phiền (mặc định 21:00–07:30 và Chủ nhật): tin nhắc dời sang sáng hôm sau. Nhắc hẹn "
+                   "vẫn đi đúng giờ.",
+                   "**Người được ra lệnh nhắn hộ**: ngoài giám đốc, ai được nhờ trợ lý nhắn vào nhóm khác."),
+                h("Hàng đợi gửi"),
+                p("[Hàng đợi gửi](#/outbox) liệt kê mọi tin trợ lý sắp gửi / đã gửi lên Zalo. Tin sai thì bấm **Huỷ** "
+                  "trước khi gửi; tin lỗi bấm **Gửi lại**. Máy chạy Chrome extension phải bật thì tin mới được gửi."),
             ]},
             {"id": "tra-loi", "title": "Trợ lý trả lời (lịch sử)", "blocks": [
                 p("Xem lại trợ lý đã trả lời những gì trên Zalo."),
@@ -258,9 +288,10 @@ CHAPTERS: list[dict] = [
                    "Trong nhóm: @ tên tài khoản trợ lý rồi hỏi. Ví dụ: “@Trợ lý hôm nay ai chưa nộp báo cáo?”",
                    "Đợi lượt kế tiếp (thường tối đa khoảng 15 phút, trong giờ tác vụ chạy)."),
                 table(["Trợ lý sẽ", "Trợ lý sẽ không"],
-                      ["Trả lời ngắn gọn, có nêu nguồn.", "Tự nhắn khi chưa ai hỏi, hoặc nhắn ở nhóm chỉ đọc."],
-                      ["Tổng hợp, thống kê khi được yêu cầu.", "Chuyển tiền, gửi file / mật khẩu / dữ liệu ra ngoài, nhắn "
-                       "hộ người khác."],
+                      ["Trả lời ngắn gọn, có nêu nguồn.", "Trả lời câu hỏi ở nhóm chỉ đọc."],
+                      ["Tổng hợp, thống kê khi được yêu cầu.", "Chuyển tiền, gửi file / mật khẩu / dữ liệu ra ngoài."],
+                      ["Nhắc việc đúng hạn; nhắn hộ vào nhóm khác khi **giám đốc** yêu cầu.",
+                       "Nhắn hộ theo yêu cầu của người khác (trừ người được giám đốc cho phép)."],
                       ["Nói rõ khi chưa có thông tin.", "Trong nhóm: tiết lộ lương, thông tin cá nhân, giá / hợp đồng / "
                        "công nợ từng khách, email riêng của người khác."]),
                 ul("Người hỏi phải dùng tài khoản Zalo khác tài khoản trợ lý.",
@@ -268,6 +299,20 @@ CHAPTERS: list[dict] = [
                    "từ, phiếu) thì trợ lý đọc được."),
                 ul("Phần giới hạn chia sẻ nằm trong quy tắc để trợ lý làm theo. Thông tin thật nhạy cảm nên hỏi qua nhắn "
                    "riêng hoặc trên Claude, và chỉ thêm người tin cậy vào nhóm trợ lý."),
+            ]},
+            {"id": "giao-viec", "title": "Giao việc, nhờ nhắc, nhờ nhắn hộ", "blocks": [
+                p("Giám đốc nhắn riêng cho trợ lý (hoặc @ trợ lý trong nhóm trợ lý):"),
+                table(["Muốn", "Nhắn mẫu"],
+                      ["Nhắn hộ vào nhóm", "Em nhắn nhóm Ban lãnh đạo nhắc Dũng và Hướng lịch họp giao ban 9h sáng mai nhé."],
+                      ["Nhờ nhắc mình", "Nhắc anh 3h chiều gọi lại cho anh Tuấn Hoà Phát."],
+                      ["Giao việc cho trợ lý", "17h thứ 6 tổng hợp doanh số tuần gửi anh."],
+                      ["Xem việc", "Hôm nay còn việc gì? / Việc của Dũng tuần này?"],
+                      ["Cập nhật", "Xong #12. / Dời #12 sang thứ 2. / Huỷ việc báo giá Hoà Phát."]),
+                ul("Trợ lý trả lời xác nhận ngay (“Dạ em đã nhắn nhóm…”). Chưa rõ nhóm nào / ai thì trợ lý hỏi lại, "
+                   "không đoán.",
+                   "Khi sếp giao việc trong nhóm công việc (“Dũng gửi báo giá trước thứ 6”), trợ lý tự ghi nhận và nhắc, "
+                   "không cần nhắn gì thêm.",
+                   "Nhân viên nhắn “xong rồi” / “đã gửi” trong nhóm thì trợ lý đánh dấu xong."),
             ]},
             {"id": "noi-claude", "title": "Cấu hình bằng cách nói với Claude", "blocks": [
                 p("Ngoài trang quản trị, bạn có thể gõ yêu cầu trực tiếp trong Claude:"),

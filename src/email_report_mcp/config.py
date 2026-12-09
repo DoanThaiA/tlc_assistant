@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import os
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -65,6 +66,16 @@ class Settings:
     )
     zalo_image_max_bytes: int = int(os.getenv("ZALO_IMAGE_MAX_BYTES", str(15 * 1024 * 1024)))
     zalo_image_timeout: int = int(os.getenv("ZALO_IMAGE_TIMEOUT", "20"))
+
+    # --- Nhắc việc: bộ hẹn giờ chạy nền trong server (0 = tắt, vd khi chạy kiểm thử) ---
+    task_scheduler: bool = os.getenv("TASK_SCHEDULER", "1").strip().lower() not in ("0", "false", "no", "off")
+    task_tick_seconds: int = int(os.getenv("TASK_TICK_SECONDS", "30"))
+    # Routine Claude được gọi khi tới giờ làm việc CEO giao cho trợ lý (POST JSON {"text": ...}). Trống = không gọi,
+    # việc nằm trong start_cycle cho lượt định kỳ kế tiếp.
+    routine_webhook_url: str = os.getenv("ROUTINE_WEBHOOK_URL", "").strip()
+    routine_webhook_token: str = os.getenv("ROUTINE_WEBHOOK_TOKEN", "").strip()
+    routine_webhook_headers: dict = field(
+        default_factory=lambda: json.loads(os.getenv("ROUTINE_WEBHOOK_HEADERS", "") or "{}"))
 
 
 settings = Settings()

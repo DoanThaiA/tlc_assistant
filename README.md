@@ -408,10 +408,13 @@ dặn trợ lý trong nhóm chỉ chia sẻ thông tin công việc chung, khôn
 
 Zalo cá nhân không có API đọc tin, nên Claude Desktop dùng **Claude in Chrome** mở `chat.zalo.me`.
 
-- **Nhóm theo dõi:** chỉ đọc. Chọn tin có **thông tin công việc** (tiến độ, số liệu, vướng mắc, quyết định, khách
+- **Nhóm theo dõi:** đọc và chọn tin có **thông tin công việc** (tiến độ, số liệu, vướng mắc, quyết định, khách
   hàng, lịch...) theo quy tắc, gắn phân loại / tóm tắt / tag / cờ *quan trọng* rồi lưu. Tin trò chuyện thường không lưu.
-- **Hội thoại trả lời** (`reply=true`): nhắn riêng với CEO, hoặc nhóm trợ lý. Là nơi duy nhất trợ lý gửi tin, và chỉ
-  để trả lời câu hỏi / yêu cầu, có nêu nguồn.
+  Không trả lời câu hỏi ở đây.
+- **Hội thoại trả lời** (`reply=true`): nhắn riêng với CEO, hoặc nhóm trợ lý. Trợ lý trả lời câu hỏi / yêu cầu, có nêu nguồn.
+- **Nhắn chủ động** (`notify`, mặc định bật cho mọi hội thoại đang theo dõi): trợ lý được gửi **tin nhắc việc** (việc
+  được giao trong hội thoại đó) và **tin nhắn hộ** khi CEO ra lệnh ("em nhắn nhóm BLĐ nhắc Dũng, Hướng lịch họp").
+  Tắt ở tab *Nhóm Zalo* nếu không muốn trợ lý nhắn vào nhóm nào.
 
 **Bảng dữ liệu**
 
@@ -420,9 +423,60 @@ Zalo cá nhân không có API đọc tin, nên Claude Desktop dùng **Claude in 
 | `zalo_conversations` | Hội thoại theo dõi: `kind` (group / direct), `watch` (quét), `reply` + `allowed_askers` (CEO nhắn riêng, hoặc nhóm trợ lý), ghi chú, mốc tin cuối đã đọc |
 | `zalo_messages` (+ `zalo_messages_fts`) | Thông tin công việc thu thập được: nhóm, người gửi, thời điểm, nguyên văn, phân loại (dùng chung danh mục với email), tóm tắt, tag, `important` |
 | `zalo_replies` | Câu hỏi đã hỏi trên Zalo (CEO / thành viên nhóm trợ lý): hỏi gì, đã trả lời gì, nguồn (email / tin Zalo); chống trả lời 2 lần |
+| `zalo_outbox` | Hàng đợi tin gửi lên Zalo: trả lời, nhắn hộ, nhắc việc, báo quá hạn, điểm việc, kết quả việc của trợ lý |
 
 Quy tắc thu thập + trả lời lưu trong `app_settings` (khoá `zalo_rules`), xem / sửa bằng `update_zalo_rules`.
-Zalo có thể hạn chế tài khoản gửi tin tự động quá nhiều — trợ lý chỉ nhắn khi CEO hỏi.
+Zalo có thể hạn chế tài khoản gửi tin tự động quá nhiều — trợ lý chỉ nhắn khi được hỏi, khi tới giờ nhắc việc,
+hoặc khi CEO ra lệnh; mỗi hội thoại tối đa 6 tin chủ động / giờ (đổi trong *Cài đặt nhắc việc*).
+
+> **Nâng cấp từ bản cũ:** quy tắc Zalo cũ ghi "nhóm chỉ đọc, không bao giờ nhắn". Vào trang quản trị → *Nhóm Zalo* →
+> quy tắc → **Khôi phục mặc định** → **Lưu** để trợ lý biết được nhắn hộ / nhắc việc (chưa từng sửa quy tắc thì tự dùng bản mới).
+
+## Công việc & nhắc việc
+
+Trợ lý ghi nhận việc từ 3 nguồn: sếp giao trong nhóm Zalo, email có việc cần làm, và lệnh CEO nhắn trợ lý. Máy chủ
+(không phải Claude) giữ đồng hồ: tự lên lịch nhắc, báo quá hạn, gửi điểm việc — nên nhắc đúng giờ kể cả khi lượt
+Claude chạy trễ.
+
+| Loại | Ví dụ | Ai được nhắc |
+|---|---|---|
+| `giao_viec` | "Dũng gửi báo giá Hoà Phát trước 5h chiều thứ 6" | Người làm, @ trong nhóm đã giao; quá hạn báo CEO |
+| `sep_can_lam` | Email xin CEO duyệt đề xuất | CEO (chat riêng) |
+| `cho_phan_hoi` | "Chờ Infoplus gửi lại hợp đồng" | CEO |
+| `tro_ly_lam` | "17h tổng hợp doanh số tuần gửi anh" | Tới giờ trợ lý tự làm rồi gửi kết quả |
+| `nhac_hen` | "Nhắc BLĐ họp giao ban 9h sáng mai" | Hội thoại được chỉ định, trước giờ hẹn 15 phút |
+
+**Luồng chính**
+
+1. Lượt định kỳ / khi có @ trợ lý: Claude đọc tin, gặp câu giao việc → `save_tasks` (người làm, hạn quy đổi ra giờ cụ
+   thể, nguồn). Máy chủ khớp tên với danh sách nhân viên (cột *Tên trên Zalo*), chống trùng, tính mốc nhắc.
+   Tên mơ hồ / thiếu hạn → *Cần xác nhận*, chưa nhắc.
+2. CEO nhắn "em nhắn nhóm BLĐ ..." → Claude soạn tin, `send_zalo_message(conversation="Ban Lãnh Đạo...", mentions=[...])`
+   → tin vào hàng đợi; chỉ CEO (và người trong *Người được ra lệnh*) mới được nhắn hộ sang hội thoại khác.
+3. Máy chủ (mỗi 30 giây): tới mốc nhắc thì xếp tin nhắc; quá hạn 30 phút chưa xong thì báo CEO; 08:00 điểm việc,
+   17:30 tổng kết; không nhắn 21:00–07:30 và Chủ nhật (trừ nhắc hẹn).
+4. Chrome extension lấy tin trong hàng đợi và gửi lên Zalo (hoặc Claude in Chrome nếu chọn *Claude* trong cài đặt).
+5. Người làm báo "xong rồi", CEO nhắn "xong #12" / "dời #12 sang thứ 2" → `update_task`.
+
+**Hợp đồng với Chrome extension** (header `Authorization: Bearer <MCP_API_KEY>`, như `/ingest`)
+
+```http
+POST /api/outbox/claim            {"limit": 5, "worker": "ext-may-ceo", "conversation": "(tuỳ chọn)"}
+→ {"items": [{"id": 12, "conversation": "Ban Lãnh Đạo...", "kind": "relay", "text": "...", "mentions": ["Dũng TLC"]}]}
+
+POST /api/outbox/{id}/result      {"status": "sent"}            # hoặc {"status": "failed", "error": "..."}
+```
+
+Tin đã lấy được giữ 5 phút (không ai khác lấy). Gửi lỗi tự thử lại tối đa 3 lần; tin nhắc quá 4 giờ chưa gửi được
+thì bỏ. Trả lời (`reply`) và nhắn hộ (`relay`) được lấy trước tin nhắc. Extension nên: gõ `@` + tên trong `mentions`
+rồi chọn đúng người trong danh sách gợi ý của Zalo, xuống dòng bằng Shift+Enter, rồi báo kết quả.
+
+**Việc của trợ lý (`tro_ly_lam`)**: tới giờ, máy chủ đánh dấu và (nếu có `ROUTINE_WEBHOOK_URL`) gọi routine của
+Claude với `{"text": "...", "event": "assistant_job", "task_id": 7}`; không có webhook thì lượt định kỳ kế tiếp
+làm (prompt `lam_viec_tro_ly`).
+
+Trên trang quản trị: tab **Việc & nhắc việc** (lọc, thêm / sửa / đánh dấu xong, lịch sử nhắc, cài đặt nhắc việc và
+quy tắc nhận diện việc) và **Hàng đợi gửi** (xem, huỷ, gửi lại).
 
 ### Ảnh trong tin Zalo
 
@@ -450,7 +504,7 @@ Zalo có thể hạn chế tài khoản gửi tin tự động quá nhiều — 
 
 ## Các tool
 
-28 tool, chỉ phục vụ 2 nhiệm vụ trên. Thao tác quản trị (nhập email tay, xoá email, quản lý nhân viên, dọn email đã
+36 tool, chỉ phục vụ các nhiệm vụ trên. Thao tác quản trị (nhập email tay, xoá email, quản lý nhân viên, dọn email đã
 loại) chỉ làm trên trang quản trị web, không mở qua MCP để trợ lý tự động không thể xoá / sửa nhầm dữ liệu.
 
 **Lượt định kỳ & lọc email**
@@ -491,13 +545,25 @@ loại) chỉ làm trên trang quản trị web, không mở qua MCP để trợ
 | `get_zalo_messages` | Nguyên văn tin đã lưu theo nhóm / ngày / người |
 | `get_zalo_digest` | Điểm tin Zalo theo nhóm chat + danh sách tin quan trọng (mặc định hôm nay) |
 | `delete_zalo_messages` | Xoá tin lưu nhầm |
-| `get_briefing` | Điểm tin tổng hợp email (theo nhóm + email cần chú ý) và Zalo (theo nhóm chat + tin quan trọng) |
+| `get_briefing` | Điểm tin tổng hợp email (theo nhóm + email cần chú ý) và Zalo (theo nhóm chat + tin quan trọng) + việc đang mở |
+
+**Công việc & gửi tin**
+
+| Tool | Mục đích |
+|---|---|
+| `save_tasks` | Ghi nhận việc (từ Zalo / email / lệnh CEO): khớp người, chống trùng, lên lịch nhắc |
+| `update_task` | Xong / huỷ / dời hạn / đổi người / ghi tiến độ |
+| `list_tasks` / `get_task` / `get_task_agenda` | Danh sách việc (lọc), chi tiết + lịch sử nhắc, lịch việc theo ngày |
+| `send_zalo_message` | Xếp tin vào hàng đợi: trả lời câu hỏi, nhắn hộ theo lệnh CEO, kết quả việc của trợ lý |
+| `get_zalo_outbox` / `mark_zalo_outbox` | Chỉ khi Claude in Chrome là người gửi: lấy tin cần gửi / báo đã gửi |
 
 **Prompt**
 
 | Prompt | Dùng cho |
 |---|---|
-| `tro_ly_dinh_ky` | Tác vụ định kỳ 15 phút: lọc email, quét nhóm Zalo, trả lời CEO; không có gì mới thì dừng |
+| `tro_ly_dinh_ky` | Tác vụ định kỳ 15 phút: lọc email, quét nhóm Zalo, ghi nhận việc, trả lời; không có gì mới thì dừng |
+| `tra_loi_zalo` | Khi extension gọi routine vì có @ trợ lý / tin nhắn riêng: hỏi đáp, ghi việc, nhắn hộ, báo xong |
+| `lam_viec_tro_ly` | Làm một việc CEO giao cho trợ lý (`tro_ly_lam`) và gửi kết quả |
 | `tong_hop_bao_cao_ngay` | Tổng hợp báo cáo một ngày (email + Zalo, ai chưa nộp) |
 | `diem_tin_ceo` | Điểm tin theo khoảng ngày: việc cần CEO xử lý, khách hàng, dự án, tài chính |
 | `thong_ke_bao_cao` | Thống kê: nộp báo cáo theo người, email theo nhóm / người gửi, Zalo theo nhóm chat |
@@ -519,7 +585,8 @@ Lệnh trên chạy kiểm thử đầu-cuối: dựng server HTTP thật trên 
 `tests/flow_test.py` (lọc + hỏi đáp email), `tests/zalo_test.py` (Zalo: thu thập, trả lời, điểm tin), `tests/admin_test.py`,
 `tests/attachments_test.py` (đọc file đính kèm + trang lịch sử trả lời), `tests/forward_test.py` (thư chuyển tiếp, thư đính kèm .eml/.msg, .doc/RTF/zip...), `tests/zalo_admin_test.py` (cấu hình hội
 thoại Zalo trên trang quản trị), `tests/ocr_test.py` (OCR với server OCR.space giả, không tốn lượt),
-`tests/zalo_images_test.py` (ảnh Zalo: tải ảnh, chặn tên miền lạ, OCR, Claude tự đọc).
+`tests/zalo_images_test.py` (ảnh Zalo: tải ảnh, chặn tên miền lạ, OCR, Claude tự đọc), `tests/tasks_test.py`
+(công việc & nhắc việc: CEO ra lệnh nhắn hộ, hàng đợi gửi, nhắc theo giờ giả lập, quá hạn, giờ yên lặng).
 
 Muốn nạp dữ liệu cũ từ file JSON (mảng object cùng cấu trúc với body của `/ingest`):
 

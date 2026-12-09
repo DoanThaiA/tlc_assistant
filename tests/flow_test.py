@@ -185,8 +185,9 @@ async def run() -> None:
         check("@khachhang.vn" in g["filter_rules"], "update_filter_rules không tham số = xem quy tắc")
 
         prompts = [p.name for p in await c.list_prompts()]
-        check(set(prompts) == {"tro_ly_dinh_ky", "tong_hop_bao_cao_ngay", "diem_tin_ceo", "thong_ke_bao_cao"},
-              "4 prompt: tro_ly_dinh_ky, tong_hop_bao_cao_ngay, diem_tin_ceo, thong_ke_bao_cao")
+        check(set(prompts) == {"tro_ly_dinh_ky", "tra_loi_zalo", "lam_viec_tro_ly", "tong_hop_bao_cao_ngay",
+                               "diem_tin_ceo", "thong_ke_bao_cao"},
+              "6 prompt: định kỳ, xử lý tin Zalo, việc của trợ lý, tổng hợp, điểm tin, thống kê")
         pr = await c.get_prompt("thong_ke_bao_cao", {"date_from": "2026-11-01", "date_to": "2026-11-30"})
         check("từ 2026-11-01 đến 2026-11-30" in pr.messages[0].content.text, "prompt thống kê nhận khoảng ngày")
 

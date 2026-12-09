@@ -156,7 +156,7 @@ async def run_tests() -> None:
         print("✓ overview:", json.dumps(ov, ensure_ascii=False))
 
         prompts = await c.list_prompts()
-        assert {p.name for p in prompts} == {"tro_ly_dinh_ky", "tong_hop_bao_cao_ngay", "diem_tin_ceo",
+        assert {p.name for p in prompts} == {"tro_ly_dinh_ky", "tra_loi_zalo", "lam_viec_tro_ly", "tong_hop_bao_cao_ngay", "diem_tin_ceo",
                                              "thong_ke_bao_cao"}, [p.name for p in prompts]
         print("✓ prompts:", sorted(p.name for p in prompts))
 
