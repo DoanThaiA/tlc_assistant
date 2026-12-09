@@ -132,6 +132,23 @@ def main() -> None:
 
     print("Quy tắc làm ngay khi lệnh không có giờ")
     check("LÀM NGAY KHI LỆNH KHÔNG NÊU THỜI GIAN" in tasks.DEFAULT_TASK_RULES, "task_rules có mục làm ngay")
+
+    print("Trình bày tin Zalo từng dòng")
+    lt = zalo.layout_text
+    check(lt("Dạ anh, em nhận rồi ạ.") == "Dạ anh, em nhận rồi ạ.", "tin ngắn giữ nguyên")
+    kept = "Dạ anh:\n- Việc A\n\n\n- Việc B  "
+    check(lt(kept) == "Dạ anh:\n- Việc A\n\n- Việc B", "tin đã xuống dòng giữ nguyên, gộp dòng trống thừa")
+    t = lt("Dạ anh, tuần 30/11 - 07/12 có: 1. Doanh số GT đạt 6,5 tỷ. 2. Hotline có 3 phản hồi lỗi tại TP. HCM "
+           "3. Họp liên phòng ban 03/12. Anh cần thêm gì em gửi ạ.")
+    check(t.split("\n") == ["Dạ anh, tuần 30/11 - 07/12 có:", "1. Doanh số GT đạt 6,5 tỷ.",
+                            "2. Hotline có 3 phản hồi lỗi tại TP. HCM", "3. Họp liên phòng ban 03/12.",
+                            "Anh cần thêm gì em gửi ạ."], "đoạn liền -> từng mục, không cắt khoảng ngày / TP.")
+    t = lt("Dạ anh Phúc, em báo: - Email AOP gấp chưa có phản hồi - KPI doanh số chưa có báo cáo mới từ 07/12 "
+           "- Không có việc quá hạn. Anh cần thêm gì anh nhắn em ạ.")
+    check(len(t.split("\n")) == 5 and t.split("\n")[3] == "- Không có việc quá hạn.", "gạch đầu dòng viết liền")
+    s = ("Nhóm \"Ban Lãnh Đạo Họp Tuần - Tháng\" đã nhận lịch 8h30 ngày 11/12 - phòng họp tầng 3, anh Dũng và anh "
+         "Hướng tham gia, em sẽ nhắc lại trước 30 phút ạ.")
+    check(lt(s) == s, "gạch nối trong câu không bị tách")
     print("OK")
 
 

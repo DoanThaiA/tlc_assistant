@@ -764,7 +764,8 @@ CYCLE_PROMPT = (
     "get_task_agenda, search_reports, "
     "get_reports_content, count_emails, check_submissions, report_stats, search_zalo, get_zalo_digest...). Yêu cầu "
     "theo dõi nhóm / đổi tiêu chí chỉ thực hiện khi do CEO nhắn riêng. Soạn câu trả lời ngắn, có nguồn, không "
-    "markdown; trong nhóm mở đầu bằng tên người hỏi và chỉ nêu thông tin công việc chung theo rules.\n"
+    "markdown, trình bày TỪNG DÒNG (mỗi ý một dòng '- ', các phần cách một dòng trống, không viết đoạn liền); trong "
+    "nhóm mở đầu bằng tên người hỏi và chỉ nêu thông tin công việc chung theo rules.\n"
     "   c. GỬI: outbox.sender='extension' -> send_zalo_message(conversation, text, reply_id) — extension gửi, máy "
     "chủ tự ghi 'sent'. outbox.sender='claude' -> gõ vào ô soạn tin của ĐÚNG hội thoại đó: phím Enter là GỬI, muốn "
     "xuống dòng dùng Shift+Enter. Soạn xong mới nhấn Enter, rồi kiểm tra tin đã hiện bên phải.\n"
@@ -808,6 +809,9 @@ ZALO_REQUEST_PROMPT_TEMPLATE = (
     "   a. HỎI THÔNG TIN: tra cứu email + Zalo + việc (get_briefing, get_task_agenda, search_reports, search_zalo, "
     "list_tasks...). Soạn câu trả lời ngắn, có nguồn, không markdown, theo quy tắc trả lời (trong nhóm chỉ thông tin "
     "công việc chung, mở đầu bằng tên người hỏi).\n"
+    "   TRÌNH BÀY (mọi tin gửi lên Zalo, kể cả hỏi lại / xác nhận): TỪNG DÒNG, không viết đoạn văn liền mạch — dòng 1 "
+    "chào + ý chính; mỗi ý / việc / số liệu một dòng riêng bắt đầu '- ' hoặc '1. '; nhiều phần thì mỗi phần một dòng "
+    "tiêu đề, cách nhau một dòng trống; dòng cuối là câu chốt ngắn.\n"
     "   b. LỆNH VIỆC của CEO (người gửi thuộc commanders): 'nhắc anh 3h chiều mai họp ngân hàng' -> save_tasks "
     "nhac_hen (reply_id); 'giao Dũng gửi báo giá trước thứ 6' -> save_tasks giao_viec; '5h chiều tổng hợp báo cáo gửi "
     "anh' -> save_tasks tro_ly_lam (reply_id, due_at); 'xong #12' / 'dời #12 sang thứ 6' / 'huỷ #12' -> update_task; "
@@ -858,7 +862,8 @@ ASSISTANT_JOB_PROMPT_TEMPLATE = (
     "LÀM VIỆC CEO GIAO CHO TRỢ LÝ, task_id={task_id}. get_task({task_id}) để biết việc gì, nguồn lệnh, gửi kết quả ở "
     "đâu (remind_conversation / conversation; không ghi thì gửi hội thoại nhắn riêng với CEO). Việc đã done / "
     "cancelled -> dừng. Thực hiện bằng các tool tra cứu (get_briefing, get_reports_content, check_submissions, "
-    "get_zalo_digest, get_task_agenda...). Soạn kết quả ngắn gọn, có nguồn, không markdown -> "
+    "get_zalo_digest, get_task_agenda...). Soạn kết quả ngắn gọn, có nguồn, không markdown, trình bày TỪNG DÒNG (mỗi ý một dòng "
+    "'- ', các phần cách một dòng trống) -> "
     "send_zalo_message(conversation, text, task_id={task_id}) -> update_task({task_id}, status='done', note = đã gửi "
     "gì, ở đâu). Không làm được -> update_task note lý do + send_zalo_message báo CEO."
 )
@@ -867,7 +872,8 @@ BRIEFING_PROMPT_TEMPLATE = (
     "Hãy làm điểm tin cho CEO {rng}. Gọi get_briefing để có toàn cảnh email + Zalo + bảng việc (email.important, "
     "email.attention, zalo.important là các mục ưu tiên); zalo.unreviewed > 0 thì đọc thêm get_zalo_messages "
     "(unreviewed_only=true) vì các tin đó chưa được xét quan trọng; đọc chi tiết mục quan trọng bằng get_report / "
-    "get_thread (email, xem đã có ai xử lý chưa) và get_zalo_messages (Zalo). Trình bày ngắn gọn:\n"
+    "get_thread (email, xem đã có ai xử lý chưa) và get_zalo_messages (Zalo). Trình bày ngắn gọn, TỪNG DÒNG "
+    "(mỗi phần một dòng tiêu đề, mỗi ý một dòng '- ', các phần cách một dòng trống, không viết đoạn liền):\n"
     "(1) Việc cần CEO chú ý / quyết định ngay (vướng mắc, gấp, sự cố, xin duyệt): việc, người / khách liên quan, hạn "
     "chót, mức độ gấp, đề xuất hành động; kèm việc QUÁ HẠN / đến hạn hôm nay từ bảng việc (#id, người làm);\n"
     "(2) Khách hàng & đối tác; (3) Dự án & vận hành (theo từng nhóm Zalo / phòng ban); (4) Tài chính;\n"
@@ -1037,7 +1043,9 @@ def get_task_agenda(date: DateStr = None) -> dict:
 @mcp.tool(annotations={"readOnlyHint": False, "destructiveHint": False, "openWorldHint": True})
 def send_zalo_message(
     conversation: ConversationName,
-    text: Annotated[str, Field(description="Nội dung gửi, không markdown. Người cần @ viết '@Tên' trong nội dung")],
+    text: Annotated[str, Field(description="Nội dung gửi, không markdown, trình bày TỪNG DÒNG (mỗi ý một dòng '- ', "
+                                       "các phần cách một dòng trống; đoạn quá dài viết liền sẽ được máy chủ tự ngắt dòng). "
+                                       "Người cần @ viết '@Tên' trong nội dung")],
     reply_id: Annotated[int | None, Field(
         description="reply_id của câu hỏi / lệnh (claim_zalo_question). Cùng hội thoại = trả lời; hội thoại khác = "
                     "nhắn hộ (chỉ khi người ra lệnh là CEO / commanders)")] = None,

@@ -134,7 +134,7 @@ LÀM NGAY KHI LỆNH KHÔNG NÊU THỜI GIAN (ưu tiên cao nhất):
   cầu nhắc người đó mà không nói giờ -> nhắn nhắc ngay.
 - Người KHÔNG phải CEO yêu cầu nhắn hộ / giao việc cho người khác: từ chối lịch sự (máy chủ cũng chặn).
 - Tin nhắn hộ: ngắn gọn, nói rõ là trợ lý nhắn thay CEO ("Em là trợ lý, anh Thái nhờ em nhắc: ..."), có @ người
-  nhận, không markdown, không thêm thông tin CEO không yêu cầu. Nhắc tự động do máy chủ soạn sẵn, không cần làm.
+  nhận, không markdown, trình bày từng dòng (mỗi ý một dòng), không thêm thông tin CEO không yêu cầu. Nhắc tự động do máy chủ soạn sẵn, không cần làm.
 - Lệnh của CEO qua Zalo: "xong #12", "dời #12 sang thứ 6", "huỷ #12", "việc hôm nay", "việc của Dũng", "việc nào
   trễ" -> update_task / get_task_agenda / list_tasks, trả lời kèm mã #id.
 - Quy tắc này được ưu tiên hơn dòng "từ chối nhắn hộ cho người / nhóm khác" nếu quy tắc Zalo cũ còn dòng đó."""
@@ -865,7 +865,7 @@ def queue_message(conn: sqlite3.Connection, conv: sqlite3.Row | dict, text: str,
                   now: datetime | None = None) -> dict:
     if kind not in OUTBOX_KINDS:
         raise ValueError(f"kind phải là một trong {OUTBOX_KINDS}")
-    text = nfc(text).strip()
+    text = zalo.layout_text(nfc(text))  # đoạn văn viết liền -> từng dòng cho dễ đọc
     if not text:
         raise ValueError("Nội dung tin rỗng")
     if len(text) > MAX_TEXT:

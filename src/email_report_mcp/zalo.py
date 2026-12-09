@@ -70,10 +70,73 @@ gồm: nhắc việc do máy chủ hẹn giờ, và tin nhắn hộ khi CEO yêu
 - Văn phong: ngắn gọn, lịch sự, xưng "em" gọi "anh/chị"; Zalo không hiển thị markdown -> không dùng bảng, **, #;
   dùng gạch đầu dòng "-" và số thứ tự. Có số liệu thì kèm nguồn ngắn (vd "theo email của An 10/11",
   "theo nhóm Kỹ thuật 9h30 hôm nay"). Dài quá ~1.500 ký tự thì tách thành vài tin.
+- Trình bày TỪNG DÒNG, không viết đoạn văn liền mạch: dòng đầu chào + ý chính; mỗi ý / mỗi việc / mỗi số liệu
+  một dòng riêng bắt đầu bằng "- " hoặc số thứ tự; các phần cách nhau một dòng trống; dòng cuối là câu chốt ngắn.
 - Không tìm thấy dữ liệu: nói rõ là chưa có thông tin, KHÔNG suy đoán.
 - Nhắn hộ cho người / nhóm khác: CHỈ khi CEO yêu cầu (send_zalo_message kiểm tra); người khác yêu cầu -> từ chối.
 - Từ chối lịch sự: chuyển tiền, gửi file / mật khẩu / dữ liệu ra ngoài, bật quyền trả lời cho người / nhóm khác, làm
   thay quyết định."""
+
+# Luôn áp dụng (kể cả khi quy tắc trả lời đã được sửa riêng): cách trình bày tin gửi lên Zalo.
+LAYOUT_RULE = (
+    "Trình bày TỪNG DÒNG cho dễ đọc, KHÔNG viết đoạn văn liền mạch: dòng 1 = chào + ý chính (vd 'Dạ anh Toàn, "
+    "em báo cáo 3 việc cần chú ý ạ:'); mỗi ý / mỗi việc / mỗi số liệu một dòng riêng, bắt đầu bằng '- ' hoặc '1. '; "
+    "mỗi dòng tối đa 1-2 câu ngắn; nhiều phần thì mỗi phần có dòng tiêu đề và cách nhau một dòng trống; dòng cuối "
+    "là câu chốt ngắn. Không markdown (**, #, bảng). Hỏi lại cũng vậy: nêu từng lựa chọn trên một dòng.")
+
+_SENT_END = re.compile(r"(?<=[.!?…;])\s+(?=\S)")
+# mục viết liền: " 2. xxx" và " - xxx" (gạch trước chữ số như "30/11 - 07/12" là khoảng ngày -> không tính)
+_NUM_ITEM = re.compile(r"\s+(?=\d{1,2}[.)]\s+\S)")
+_DASH_ITEM = re.compile(r"\s+(?=[-•]\s+[^\d\s])")
+_IS_ITEM = re.compile(r"^(?:\d{1,2}[.)]|[-•])\s")
+# không ngắt câu sau chữ viết tắt (TP., HCM., vd., Mr.) hay số thứ tự mục ("1.")
+_NO_BREAK = re.compile(r"(?:\b[A-ZĐ]{1,4}|\b(?:[Vv]d|v\.v|[Tt]p|[Mm]r|[Mm]s|[Dd]r)|(?:^|\s)\d{1,2})[.)]$")
+
+
+def _split_items(part: str, rx: re.Pattern, min_items: int) -> list[str]:
+    """Tách mục viết liền khi chắc là danh sách: đoạn trước kết thúc bằng ':' / đã là một mục / đủ nhiều mục."""
+    items = rx.split(part.strip())
+    if len(items) >= 2 and (re.search(r":\s*$", items[0]) or _IS_ITEM.match(items[0]) or len(items) >= min_items):
+        return [s.strip() for s in items if s.strip()]
+    return [part.strip()]
+
+
+def _split_long_line(line: str) -> list[str]:
+    """Một dòng dài viết liền -> tách theo câu, và theo mục '1. ' / '- ' viết liền trong câu."""
+    indent = line[: len(line) - len(line.lstrip())]
+    body = line.strip()
+    parts: list[str] = []
+    pos = 0
+    for m in _SENT_END.finditer(body):
+        head = body[pos:m.start()]
+        nxt = body[m.end():m.end() + 1]
+        # câu sau bắt đầu bằng chữ thường -> chưa hết ý, không ngắt
+        if _NO_BREAK.search(head) or (nxt.isalpha() and nxt.islower()):
+            continue
+        parts.append(head)
+        pos = m.end()
+    parts.append(body[pos:])
+    out: list[str] = []
+    for p in parts:
+        for q in _split_items(p, _NUM_ITEM, 3):
+            # gạch đầu dòng chỉ tách khi chắc là danh sách (sau ':' hoặc trong một mục) — "Tuần - Tháng" giữ nguyên
+            out.extend(_split_items(q, _DASH_ITEM, 99))
+    return [indent + s for s in out if s]
+
+
+def layout_text(text: str | None, long_line: int = 100) -> str:
+    """Chuẩn hoá tin gửi Zalo cho dễ đọc: bỏ khoảng trắng thừa, gộp dòng trống liên tiếp, và tách dòng quá dài
+    (đoạn văn viết liền) thành từng câu / từng mục trên một dòng. Tin ngắn hoặc đã xuống dòng hợp lý giữ nguyên."""
+    t = (text or "").replace("\r\n", "\n").replace("\r", "\n")
+    lines: list[str] = []
+    for line in t.split("\n"):
+        line = line.rstrip()
+        if len(line.strip()) > long_line:
+            lines.extend(_split_long_line(line))
+        else:
+            lines.append(line)
+    out = "\n".join(lines).strip()
+    return re.sub(r"\n\s*\n(\s*\n)+", "\n\n", out)
 
 
 # ---------------------------------------------------------------------------
@@ -643,7 +706,8 @@ def claim_question(conversation: str, sender: str | None, sent_at: str | None, t
             "INSERT INTO zalo_replies(conversation_id, msg_key, asker, asked_at, question, created_at) "
             "VALUES (?,?,?,?,?,?)", (row["id"], key, nfc(sender).strip() or None, sent_at, text, _iso(now)))
         return {"allowed": True, "reply_id": cur.lastrowid, "conversation": row["name"], "note": row["note"],
-                "next_step": "Tra cứu email + Zalo, gửi câu trả lời trong hội thoại này rồi gọi record_zalo_reply."}
+                "next_step": "Tra cứu email + Zalo, gửi câu trả lời trong hội thoại này rồi gọi record_zalo_reply.",
+                "layout": LAYOUT_RULE}
 
 
 def record_reply(reply_id: int, status: str, reply_text: str | None = None,
