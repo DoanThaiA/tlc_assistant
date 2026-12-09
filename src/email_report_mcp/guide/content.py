@@ -286,7 +286,7 @@ CHAPTERS: list[dict] = [
                 ol("Nhắn vào hội thoại đã bật **Trợ lý được trả lời** (nhắn riêng với tài khoản trợ lý, hoặc nhóm trợ "
                    "lý).",
                    "Trong nhóm: @ tên tài khoản trợ lý rồi hỏi. Ví dụ: “@Trợ lý hôm nay ai chưa nộp báo cáo?”",
-                   "Đợi lượt kế tiếp (thường tối đa khoảng 15 phút, trong giờ tác vụ chạy)."),
+                   "Đợi khoảng 1–2 phút: extension thấy tin, gọi trợ lý soạn trả lời rồi gửi lên Zalo."),
                 table(["Trợ lý sẽ", "Trợ lý sẽ không"],
                       ["Trả lời ngắn gọn, có nêu nguồn.", "Trả lời câu hỏi ở nhóm chỉ đọc."],
                       ["Tổng hợp, thống kê khi được yêu cầu.", "Chuyển tiền, gửi file / mật khẩu / dữ liệu ra ngoài."],

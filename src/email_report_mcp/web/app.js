@@ -1969,9 +1969,11 @@ async function taskSettings(box) {
     time("evening_digest_time", "Tổng kết cuối ngày gửi CEO", "Để trống = tắt"),
     num("max_per_conversation_per_hour", "Tối đa tin chủ động / hội thoại / giờ", "Chống Zalo hạn chế tài khoản"),
     num("expire_minutes", "Bỏ tin nhắc chưa gửi được sau (phút)", "Vd máy chạy extension bị tắt"),
+    num("scan_interval_minutes", "Quét việc trong tin mới, tối đa 1 lần / (phút)",
+      "Có tin Zalo / email mới thì gọi routine ghi nhận việc được giao. 0 = tắt"),
     h("label", {}, "Ai gửi tin trong hàng đợi", h("select", { name: "outbox_sender" },
       h("option", { value: "extension", selected: p.outbox_sender === "extension" }, "Chrome extension"),
-      h("option", { value: "claude", selected: p.outbox_sender === "claude" }, "Claude in Chrome (lượt định kỳ)"))),
+      h("option", { value: "claude", selected: p.outbox_sender === "claude" }, "Claude in Chrome (chỉ khi còn lượt định kỳ trên máy)"))),
     h("label", {}, "Hội thoại nhận nhắc của CEO", h("select", { name: "ceo_conversation" },
       h("option", { value: "" }, `(tự động${data.ceo_conversation ? ": " + data.ceo_conversation : ""})`),
       directs.map((c) => h("option", { value: c.name, selected: c.name === p.ceo_conversation }, c.name)))),
@@ -1979,8 +1981,14 @@ async function taskSettings(box) {
       h("textarea", { name: "commanders", rows: 2, class: "short", value: (p.commanders || []).join("\n"), placeholder: "Mỗi dòng một tên hiển thị trên Zalo" }),
       h("span", { class: "muted small" }, `Hiện tại: ${data.commanders.join(", ") || "chưa có — khai báo hội thoại nhắn riêng với CEO (bật trả lời) ở tab Nhóm Zalo"}`)),
     h("div", { class: "full muted small" },
-      `Bộ hẹn giờ: ${data.scheduler ? "đang chạy" : "đang tắt (TASK_SCHEDULER=0)"} · Gọi routine khi tới giờ việc của trợ lý: `
-      + (data.routine_webhook ? "đã cấu hình" : "chưa cấu hình ROUTINE_WEBHOOK_URL (việc sẽ làm ở lượt định kỳ kế tiếp)")),
+      `Bộ hẹn giờ: ${data.scheduler ? "đang chạy" : "đang tắt (TASK_SCHEDULER=0)"} · Gọi routine (việc của trợ lý, quét việc): `
+      + (data.routine_webhook ? "đã cấu hình" : "CHƯA cấu hình ROUTINE_WEBHOOK_URL — không có lượt định kỳ thì việc của trợ lý và quét việc sẽ không chạy")),
+    h("div", { class: "full" },
+      h("div", { class: "page-head" }, h("strong", {}, "Hướng dẫn dán vào ô Instructions của routine Claude"),
+        h("button", { class: "btn sm", type: "button", onclick: async () => {
+          try { await navigator.clipboard.writeText(data.routine_instructions); toast("Đã sao chép"); } catch (e) { fail(e); }
+        } }, "Sao chép")),
+      h("pre", { class: "body-text small" }, data.routine_instructions)),
     h("label", { class: "full" }, "Quy tắc nhận diện việc & nhắn hộ (trợ lý đọc mỗi lượt)",
       h("textarea", { name: "rules", rows: 16, class: "mono", value: data.rules })));
   const el = (n) => form.elements.namedItem(n);
@@ -1996,7 +2004,8 @@ async function taskSettings(box) {
       outbox_sender: el("outbox_sender").value, ceo_conversation: el("ceo_conversation").value,
       commanders: el("commanders").value,
     };
-    for (const k of ["max_reminders", "nhac_hen_before_minutes", "overdue_after_minutes", "max_per_conversation_per_hour", "expire_minutes"]) {
+    for (const k of ["max_reminders", "nhac_hen_before_minutes", "overdue_after_minutes", "max_per_conversation_per_hour", "expire_minutes",
+      "scan_interval_minutes"]) {
       policy[k] = Number(el(k).value);
     }
     save.disabled = true;

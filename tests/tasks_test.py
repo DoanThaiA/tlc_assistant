@@ -11,8 +11,10 @@ import os
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 from datetime import datetime, timedelta
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from zoneinfo import ZoneInfo
 
@@ -76,6 +78,39 @@ async def fails(c: Client, tool: str, **args) -> str:
     except ToolError as e:
         return str(e)
     raise AssertionError(f"{tool} lẽ ra phải báo lỗi")
+
+
+class _Hook(BaseHTTPRequestHandler):
+    def do_POST(self):  # noqa: N802
+        body = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+        srv = self.server
+        srv.posts.append({"body": body, "auth": self.headers.get("Authorization")})  # type: ignore[attr-defined]
+        if srv.fail_next > 0:  # type: ignore[attr-defined]
+            srv.fail_next -= 1  # type: ignore[attr-defined]
+            self.send_response(500)
+        else:
+            self.send_response(200)
+        self.end_headers()
+        self.wfile.write(b"{}")
+
+    def log_message(self, *a):  # noqa: D102
+        pass
+
+
+def start_fake_routine() -> ThreadingHTTPServer:
+    srv = ThreadingHTTPServer(("127.0.0.1", 0), _Hook)
+    srv.posts, srv.fail_next = [], 0  # type: ignore[attr-defined]
+
+    def wait(n: int) -> list:
+        for _ in range(100):
+            if len(srv.posts) >= n:  # type: ignore[attr-defined]
+                return srv.posts  # type: ignore[attr-defined]
+            time.sleep(0.05)
+        raise AssertionError(f"routine chỉ nhận {len(srv.posts)} lần, cần {n}")  # type: ignore[attr-defined]
+
+    srv.wait = wait  # type: ignore[attr-defined]
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    return srv
 
 
 async def run() -> None:
@@ -306,6 +341,67 @@ async def run() -> None:
         txt = (await c.get_prompt("tra_loi_zalo", {"conversation": "X", "sender": "Y", "sent_at": "Z",
                                                    "text": "nhắn nhóm BLĐ"})).messages[0].content.text
         check("NHẮN HỘ" in txt and "send_zalo_message" in txt and "nhắn nhóm BLĐ" in txt, "prompt tra_loi_zalo")
+
+        print("10. Chạy theo sự kiện (không còn lượt 15 phút): máy chủ gọi routine qua API")
+        hook = start_fake_routine()
+        tasks.settings.routine_webhook_url = f"http://127.0.0.1:{hook.server_port}/fire"
+        tasks.settings.routine_webhook_token = "routine-token"
+        tasks.save_policy({"scan_interval_minutes": 30, "quiet_weekdays": [7]})
+        tasks.unscanned_messages()   # lần đầu: mốc = tin mới nhất hiện có, không quét lại lịch sử
+        await call(c, "save_zalo_messages", conversation="Ban Lãnh Đạo Họp Tuần - Tháng", messages=[
+            {"sender": "Doãn Quốc Thái", "sent_at": iso(at_d(9, 0, days=3)),
+             "text": "Hướng chốt hợp đồng Infoplus trước 5h chiều thứ 2 nhé"},
+            {"sender": "Hướng", "sent_at": iso(at_d(9, 5, days=3)), "text": "Dạ em nhận ạ"}])
+        await call(c, "save_zalo_messages", conversation="Doãn Quốc Thái", messages=[
+            {"sender": "Doãn Quốc Thái", "sent_at": iso(at_d(9, 6, days=3)), "text": "@Maria việc hôm nay?"}])
+        r = tasks.tick(at_d(10, 0, days=3))
+        check(r.get("scan") == {"zalo_messages": 2, "pending_emails": 0},
+              "có tin mới -> gọi routine quét việc (bỏ tin trong chat riêng CEO)")
+        posts = hook.wait(1)
+        check(posts[0]["body"] == {"text": posts[0]["body"]["text"]} and posts[0]["body"]["text"].startswith(
+            "[SỰ KIỆN: quet_viec]"), "routine nhận đúng {'text': '[SỰ KIỆN: quet_viec] ...'}")
+        check(posts[0]["auth"] == "Bearer routine-token", "gửi kèm token của routine")
+        r = tasks.tick(at_d(10, 10, days=3))
+        check("scan" not in r, "trong 30 phút không gọi quét lại")
+        ins = await call(c, "get_instructions", event="quet_viec")
+        check("get_unscanned_messages" in ins["steps"] and "KHÔNG gửi tin Zalo" in ins["steps"],
+              "get_instructions(quet_viec) trả các bước")
+        un = await call(c, "get_unscanned_messages")
+        check([m["sender"] for m in un["messages"]] == ["Doãn Quốc Thái", "Hướng"] and un["remaining"] == 0
+              and un["open_tasks"], "tin chưa quét + việc đang mở để đối chiếu")
+        done = await call(c, "mark_messages_scanned", upto_id=un["upto_id"])
+        check(done["remaining"] == 0 and not (await call(c, "get_unscanned_messages"))["messages"],
+              "đánh dấu đã quét -> lần sau không đưa lại")
+        r = tasks.tick(at_d(10, 45, days=3))
+        check("scan" not in r, "không có tin mới -> không gọi routine")
+
+        job = (await call(c, "save_tasks", items=[{"type": "tro_ly_lam", "title": "Tổng hợp doanh số tuần gửi anh",
+                                                    "source": "ceo", "due_at": iso(at_d(11, 0, days=3)),
+                                                    "remind_in": "Doãn Quốc Thái"}]))["created"][0]
+        hook.fail_next = 1
+        r = tasks.tick(at_d(11, 0, days=3))
+        check([j["id"] for j in r["jobs"]] == [job["id"]], "tới giờ việc của trợ lý -> gọi routine")
+        posts = hook.wait(2)
+        for _ in range(50):
+            if tasks.get_task(job["id"])["job_fired_at"] is None:
+                break
+            time.sleep(0.1)
+        check(tasks.get_task(job["id"])["job_fired_at"] is None, "routine lỗi -> chờ thử lại")
+        check(tasks.tick(at_d(11, 2, days=3))["jobs"] == [], "chưa tới giờ thử lại -> chưa gọi")
+        r = tasks.tick(at_d(11, 6, days=3))
+        check([j["id"] for j in r["jobs"]] == [job["id"]], "5 phút sau thử lại")
+        posts = hook.wait(3)
+        check(posts[-1]["body"]["text"].startswith(f"[SỰ KIỆN: viec_tro_ly] task_id={job['id']}"),
+              "routine nhận [SỰ KIỆN: viec_tro_ly] task_id=...")
+        ins = await call(c, "get_instructions", event="viec_tro_ly", task_id=job["id"])
+        check(f"get_task({job['id']})" in ins["steps"], "get_instructions(viec_tro_ly) trả các bước")
+        ins = await call(c, "get_instructions", event="tin_zalo")
+        check("claim_zalo_question" in ins["steps"] and ins["commanders"] == ["Doãn Quốc Thái"],
+              "get_instructions(tin_zalo) trả các bước + người được ra lệnh")
+        st = api("GET", "/api/tasks/settings")
+        check("[SỰ KIỆN: quet_viec]" in st["routine_instructions"] and st["policy"]["scan_interval_minutes"] == 30,
+              "trang quản trị có hướng dẫn dán vào routine")
+        hook.shutdown()
 
 
 def main() -> None:

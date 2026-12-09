@@ -473,9 +473,30 @@ Tin đã lấy được giữ 5 phút (không ai khác lấy). Gửi lỗi tự 
 thì bỏ. Trả lời (`reply`) và nhắn hộ (`relay`) được lấy trước tin nhắc. Extension nên: gõ `@` + tên trong `mentions`
 rồi chọn đúng người trong danh sách gợi ý của Zalo, xuống dòng bằng Shift+Enter, rồi báo kết quả.
 
-**Việc của trợ lý (`tro_ly_lam`)**: tới giờ, máy chủ đánh dấu và (nếu có `ROUTINE_WEBHOOK_URL`) gọi routine của
-Claude với `{"text": "...", "event": "assistant_job", "task_id": 7}`; không có webhook thì lượt định kỳ kế tiếp
-làm (prompt `lam_viec_tro_ly`).
+### Chạy theo sự kiện (routine Claude gọi qua API, không cần lượt 15 phút)
+
+Một routine Claude (cloud, trigger **API**, connector TLC Assistant) nhận mọi sự kiện. Có 3 nguồn gọi:
+
+| Ai gọi | Khi nào | Tin gửi routine |
+|---|---|---|
+| Chrome extension | Có người @ trợ lý trong nhóm / nhắn riêng | Tin Zalo (hội thoại, người gửi, giờ, nội dung) |
+| Máy chủ | Tới giờ việc CEO giao cho trợ lý (`tro_ly_lam`) | `[SỰ KIỆN: viec_tro_ly] task_id=7 ...` |
+| Máy chủ | Có tin Zalo mới đã lưu / email chờ lọc (tối đa 1 lần / 30 phút, ngoài giờ yên lặng) | `[SỰ KIỆN: quet_viec] ...` |
+
+Routine luôn gọi `get_instructions(event=...)` trước: các bước nằm trên máy chủ nên sửa quy trình không cần sửa
+routine. Ô *Instructions* của routine chỉ cần đoạn ngắn — chép ở trang quản trị → *Việc & nhắc việc* → *Cài đặt nhắc
+việc* → **Sao chép** (hoặc `get_instructions(event="routine")`).
+
+Cấu hình máy chủ (`.env`): `ROUTINE_WEBHOOK_URL` = URL API trigger của routine (dạng
+`https://api.anthropic.com/v1/claude_code/routines/trig_.../fire`), `ROUTINE_WEBHOOK_TOKEN` = token của trigger —
+cùng URL / token extension đang dùng. Máy chủ gửi `POST {"text": "..."}` kèm `Authorization: Bearer <token>`,
+`anthropic-version: 2023-06-01`, `anthropic-beta: experimental-cc-routine-2026-04-01`; header khác thì đặt trong
+`ROUTINE_WEBHOOK_HEADERS` (JSON, ghi đè). Gọi lỗi: việc của trợ lý thử lại sau 5 / 10 phút (tối đa 3 lần, ghi vào
+lịch sử việc), quét việc thử lại ở nhịp sau. Không đặt `ROUTINE_WEBHOOK_URL` thì hai sự kiện của máy chủ không chạy.
+
+Quét việc: máy chủ nhớ mốc id tin Zalo đã quét (lần đầu = tin mới nhất, không quét lại lịch sử); routine lấy tin bằng
+`get_unscanned_messages`, ghi việc bằng `save_tasks` / `update_task`, rồi `mark_messages_scanned`. Tin trong chat riêng
+với CEO không quét (lệnh ở đó đã xử lý khi extension gọi). Lượt quét cũng lọc luôn email chờ duyệt.
 
 Trên trang quản trị: tab **Việc & nhắc việc** (lọc, thêm / sửa / đánh dấu xong, lịch sử nhắc, cài đặt nhắc việc và
 quy tắc nhận diện việc) và **Hàng đợi gửi** (xem, huỷ, gửi lại).
@@ -506,7 +527,7 @@ quy tắc nhận diện việc) và **Hàng đợi gửi** (xem, huỷ, gửi l�
 
 ## Các tool
 
-36 tool, chỉ phục vụ các nhiệm vụ trên. Thao tác quản trị (nhập email tay, xoá email, quản lý nhân viên, dọn email đã
+39 tool, chỉ phục vụ các nhiệm vụ trên. Thao tác quản trị (nhập email tay, xoá email, quản lý nhân viên, dọn email đã
 loại) chỉ làm trên trang quản trị web, không mở qua MCP để trợ lý tự động không thể xoá / sửa nhầm dữ liệu.
 
 **Lượt định kỳ & lọc email**
@@ -558,6 +579,8 @@ loại) chỉ làm trên trang quản trị web, không mở qua MCP để trợ
 | `list_tasks` / `get_task` / `get_task_agenda` | Danh sách việc (lọc), chi tiết + lịch sử nhắc, lịch việc theo ngày |
 | `send_zalo_message` | Xếp tin vào hàng đợi: trả lời câu hỏi, nhắn hộ theo lệnh CEO, kết quả việc của trợ lý |
 | `get_zalo_outbox` / `mark_zalo_outbox` | Chỉ khi Claude in Chrome là người gửi: lấy tin cần gửi / báo đã gửi |
+| `get_instructions` | Routine chạy theo sự kiện gọi đầu tiên: các bước cho `tin_zalo` / `viec_tro_ly` / `quet_viec` |
+| `get_unscanned_messages` / `mark_messages_scanned` | Tin Zalo chưa quét việc / đánh dấu đã quét |
 
 **Prompt**
 
