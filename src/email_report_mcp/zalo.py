@@ -530,6 +530,47 @@ def save_messages(conversation: str, messages: list[dict], last_message: dict | 
     return out
 
 
+def classify_messages(items: list[dict]) -> dict:
+    """Chấm / sửa tin đã lưu: category, summary, tags, important (trường nào không truyền thì giữ nguyên).
+    Dùng cho tin do Chrome extension lưu nguyên văn (chưa có tóm tắt, chưa đánh dấu quan trọng)."""
+    if len(items) > 200:
+        raise ValueError("Tối đa 200 tin mỗi lần")
+    cats = {c["code"] for c in db.categories()}
+    updated, errors = [], []
+    with connect() as conn:
+        for i, it in enumerate(items):
+            mid = it.get("id")
+            try:
+                if not conn.execute("SELECT 1 FROM zalo_messages WHERE id=?", (mid,)).fetchone():
+                    raise ValueError("không tồn tại")
+                fields: dict[str, Any] = {}
+                if it.get("category") is not None:
+                    cat = str(it["category"]).strip()
+                    if cat not in cats:
+                        raise ValueError(f"category {cat!r} không có trong danh mục: {sorted(cats)}")
+                    fields["category"] = cat
+                if it.get("summary") is not None:
+                    fields["summary"] = nfc(it["summary"]).strip() or None
+                if it.get("tags") is not None:
+                    fields["tags"] = db.norm_tags(it["tags"])
+                if it.get("important") is not None:
+                    fields["important"] = int(bool(it["important"]))
+                if not fields:
+                    raise ValueError("không có trường nào để cập nhật")
+                conn.execute(f"UPDATE zalo_messages SET {', '.join(k + '=?' for k in fields)} WHERE id=?",
+                             [*fields.values(), mid])
+                _index(conn, mid)
+                updated.append(mid)
+            except (ValueError, TypeError) as e:
+                errors.append({"index": i, "id": mid, "error": str(e)})
+        left = conn.execute(f"SELECT COUNT(*) FROM zalo_messages WHERE {UNREVIEWED}").fetchone()[0]
+    return {"updated": len(updated), "ids": updated, "errors": errors, "unreviewed_remaining": left}
+
+
+# Tin chưa chấm = chưa có tóm tắt (Chrome extension lưu nguyên văn; lượt quét việc chấm sau)
+UNREVIEWED = "summary IS NULL"
+
+
 def delete_messages(ids: list[int]) -> int:
     with connect() as conn:
         n = 0
@@ -665,7 +706,18 @@ _SELECT = ("SELECT m.id, c.name AS conversation, m.sender, m.sent_at, m.msg_date
 
 def _filters(where: list[str], params: list[Any], *, conversation: str | None = None, sender: str | None = None,
              date_from: str | None = None, date_to: str | None = None, category: str | None = None,
-             tag: str | None = None, important_only: bool = False) -> None:
+             tag: str | None = None, important_only: bool = False, since: str | None = None,
+             until: str | None = None, unreviewed_only: bool = False) -> None:
+    s = db.parse_moment(since, "since")
+    if s:
+        where.append("m.sent_at >= ?")
+        params.append(s)
+    u = db.parse_moment(until, "until")
+    if u:
+        where.append("m.sent_at <= ?")
+        params.append(u)
+    if unreviewed_only:
+        where.append("m." + UNREVIEWED)
     if conversation:
         where.append("c.name_norm LIKE ?")
         params.append(f"%{_squash(conversation)}%")
@@ -703,7 +755,8 @@ def _out(r: sqlite3.Row, text_chars: int | None = None) -> dict:
 
 def search(query: str, conversation: str | None = None, sender: str | None = None, date_from: str | None = None,
            date_to: str | None = None, category: str | None = None, tag: str | None = None,
-           important_only: bool = False, sort: str = "relevance", limit: int = 30) -> dict:
+           important_only: bool = False, sort: str = "relevance", limit: int = 30, since: str | None = None,
+           until: str | None = None) -> dict:
     tokens = re.findall(r"\w+", norm(query))
     if not tokens:
         raise ValueError("Từ khoá tìm kiếm rỗng")
@@ -712,7 +765,7 @@ def search(query: str, conversation: str | None = None, sender: str | None = Non
     def run(match: str) -> tuple[int, list[sqlite3.Row]]:
         where, params = ["zalo_messages_fts MATCH ?"], [match]
         _filters(where, params, conversation=conversation, sender=sender, date_from=date_from, date_to=date_to,
-                 category=category, tag=tag, important_only=important_only)
+                 category=category, tag=tag, important_only=important_only, since=since, until=until)
         base = (" FROM zalo_messages_fts JOIN zalo_messages m ON m.id = zalo_messages_fts.rowid "
                 "JOIN zalo_conversations c ON c.id = m.conversation_id WHERE " + " AND ".join(where))
         with connect() as conn:
@@ -747,18 +800,28 @@ def search(query: str, conversation: str | None = None, sender: str | None = Non
 def messages(conversation: str | None = None, sender: str | None = None, date_from: str | None = None,
              date_to: str | None = None, category: str | None = None, tag: str | None = None,
              important_only: bool = False, limit: int = 100, offset: int = 0, order: str = "oldest",
-             max_chars_each: int = 2000) -> dict:
+             max_chars_each: int = 2000, since: str | None = None, until: str | None = None,
+             unreviewed_only: bool = False) -> dict:
+    """order: oldest | newest | important_first (vượt limit thì giữ tin quan trọng + mới nhất, trả theo thời gian)."""
     where: list[str] = []
     params: list[Any] = []
     _filters(where, params, conversation=conversation, sender=sender, date_from=date_from, date_to=date_to,
-             category=category, tag=tag, important_only=important_only)
+             category=category, tag=tag, important_only=important_only, since=since, until=until,
+             unreviewed_only=unreviewed_only)
     w = (" WHERE " + " AND ".join(where)) if where else ""
     base = " FROM zalo_messages m JOIN zalo_conversations c ON c.id = m.conversation_id" + w
+    lim = [*params, max(1, min(limit, 500)), max(0, offset)]
     with connect() as conn:
         total = conn.execute("SELECT COUNT(*)" + base, params).fetchone()[0]
-        rows = conn.execute(
-            _SELECT + w + f" ORDER BY m.sent_at {'DESC' if order == 'newest' else 'ASC'} LIMIT ? OFFSET ?",
-            [*params, max(1, min(limit, 500)), max(0, offset)]).fetchall()
+        unreviewed = conn.execute("SELECT COUNT(*)" + base + (" AND " if w else " WHERE ") + "m." + UNREVIEWED,
+                                  params).fetchone()[0]
+        if order == "important_first":
+            rows = conn.execute(f"SELECT * FROM ({_SELECT}{w} ORDER BY m.important DESC, m.sent_at DESC "
+                                "LIMIT ? OFFSET ?) ORDER BY sent_at", lim).fetchall()
+        else:
+            rows = conn.execute(
+                _SELECT + w + f" ORDER BY m.sent_at {'DESC' if order == 'newest' else 'ASC'} LIMIT ? OFFSET ?",
+                lim).fetchall()
         imgs = _images_for(conn, [r["id"] for r in rows], max_chars_each)
     out = []
     for r in rows:
@@ -766,15 +829,28 @@ def messages(conversation: str | None = None, sender: str | None = None, date_fr
         if r["id"] in imgs:
             d["images"] = imgs[r["id"]]
         out.append(d)
-    return {"total": total, "offset": offset, "count": len(rows), "messages": out}
+    return {"total": total, "unreviewed": unreviewed, "offset": offset, "count": len(rows), "messages": out}
+
+
+def _range_with_since(date_from: str | None, date_to: str | None, since: str | None,
+                      days: int = 1) -> tuple[str, str]:
+    """Khoảng ngày mặc định; có since mà không có date_from thì bắt đầu từ ngày của since."""
+    s = db.parse_moment(since, "since")
+    if s and not date_from:
+        date_from = s[:10]
+    return _default_range(date_from, date_to, days)
 
 
 def digest(date_from: str | None = None, date_to: str | None = None, conversation: str | None = None,
-           category: str | None = None, important_only: bool = False, limit: int = 500) -> dict:
-    """Điểm tin Zalo: nhóm theo hội thoại, mỗi tin một dòng (tóm tắt), kèm danh sách tin quan trọng."""
-    df, dt = _default_range(date_from, date_to)
-    data = messages(conversation=conversation, date_from=df, date_to=dt, category=category,
-                    important_only=important_only, limit=limit, max_chars_each=300)
+           category: str | None = None, important_only: bool = False, limit: int = 500,
+           since: str | None = None, until: str | None = None, sender: str | None = None,
+           tag: str | None = None) -> dict:
+    """Điểm tin Zalo: nhóm theo hội thoại, mỗi tin một dòng (tóm tắt), kèm danh sách tin quan trọng.
+    Vượt limit thì giữ tin quan trọng + mới nhất (truncated=true)."""
+    df, dt = _range_with_since(date_from, date_to, since)
+    data = messages(conversation=conversation, sender=sender, date_from=df, date_to=dt, category=category,
+                    tag=tag, important_only=important_only, limit=limit, max_chars_each=300, since=since,
+                    until=until, order="important_first")
     names = {c["code"]: c["name"] for c in db.categories()}
     groups: dict[str, list[dict]] = {}
     important = []
@@ -793,8 +869,15 @@ def digest(date_from: str | None = None, date_to: str | None = None, conversatio
                       "categories": [{"code": k, "name": names.get(k, k), "count": v}
                                      for k, v in sorted(cats.items(), key=lambda kv: -kv[1])],
                       "items": items})
-    return {"date_from": df, "date_to": dt, "total_matching": data["total"], "returned": data["count"],
-            "truncated": data["total"] > data["count"], "important": important, "conversations": convs}
+    out = {"date_from": df, "date_to": dt, "total_matching": data["total"], "returned": data["count"],
+           "truncated": data["total"] > data["count"], "important": important, "conversations": convs}
+    if since or until:
+        out.update(since=db.parse_moment(since, "since"), until=db.parse_moment(until, "until"))
+    if data["unreviewed"]:
+        out["unreviewed"] = data["unreviewed"]
+        out["note"] = (f"{data['unreviewed']} tin chưa được chấm (chưa tóm tắt / chưa xét quan trọng) — summary là "
+                       "nguyên văn; đọc kỹ các tin này, không chỉ dựa vào danh sách important.")
+    return out
 
 
 def summary() -> dict:
@@ -808,27 +891,41 @@ def summary() -> dict:
                              "FROM zalo_conversations WHERE watch=1").fetchone()
         replies = conn.execute("SELECT COUNT(*) FROM zalo_replies WHERE status='sent' "
                                "AND substr(replied_at,1,10)=?", (today,)).fetchone()[0]
-    return {**dict(r), "today": t[0], "today_important": t[1], "watched_conversations": convs[0],
-            "reply_conversations": convs[2], "last_scanned_at": convs[1], "replies_sent_today": replies}
+        unrev = conn.execute(f"SELECT COUNT(*) FROM zalo_messages WHERE {UNREVIEWED}").fetchone()[0]
+    return {**dict(r), "today": t[0], "today_important": t[1], "unreviewed": unrev,
+            "watched_conversations": convs[0], "reply_conversations": convs[2], "last_scanned_at": convs[1],
+            "replies_sent_today": replies}
 
 
 # ---------------------------------------------------------------------------
 # Điểm tin tổng hợp cho CEO: email + Zalo
 # ---------------------------------------------------------------------------
-def briefing(date_from: str | None = None, date_to: str | None = None, important_only: bool = False) -> dict:
-    df, dt = _default_range(date_from, date_to)
-    email = db.digest(df, dt, limit=300)
-    attention = db.attention_items(df, dt, limit=30)
-    z = digest(df, dt, important_only=important_only)
-    return {
+def briefing(date_from: str | None = None, date_to: str | None = None, important_only: bool = False,
+             since: str | None = None, until: str | None = None, email_important_only: bool = False) -> dict:
+    df, dt = _range_with_since(date_from, date_to, since)
+    # Email: có since thì lọc theo giờ gửi, không chặn thêm theo report_date (ngày của nội dung có thể sớm hơn)
+    edf = date_from if since else df
+    edt = date_to if since else dt
+    email = db.digest(edf, edt, limit=300, since=since, until=until, important_only=email_important_only)
+    attention = db.attention_items(edf, edt, limit=30, since=since, until=until)
+    z = digest(df, dt, important_only=important_only, since=since, until=until)
+    seen = {x["id"] for x in email["important"]}
+    out = {
         "date_from": df, "date_to": dt,
-        "email": {"total": email["total_matching"], "truncated": email["truncated"], "groups": email["groups"],
-                  "attention": attention.get("items", [])},
+        "email": {"total": email["total_matching"], "truncated": email["truncated"],
+                  "important": email["important"],
+                  "attention": [a for a in attention.get("items", []) if a["id"] not in seen],
+                  "groups": email["groups"]},
         "zalo": {"total": z["total_matching"], "truncated": z["truncated"], "important": z["important"],
-                 "conversations": z["conversations"]},
+                 "unreviewed": z.get("unreviewed", 0), "conversations": z["conversations"]},
         "pending_emails": db.overview()["pending"],
         "zalo_last_scanned_at": summary()["last_scanned_at"],
     }
+    if since or until:
+        out.update(since=db.parse_moment(since, "since"), until=db.parse_moment(until, "until"))
+    if z.get("note"):
+        out["note"] = z["note"]
+    return out
 
 
 # ---------------------------------------------------------------------------

@@ -76,6 +76,15 @@ DEFAULT_POLICY: dict[str, Any] = {
     "scan_interval_minutes": 30,        # có tin Zalo / email mới thì gọi routine quét việc, tối đa 1 lần / N phút (0 = tắt)
 }
 
+IMPORTANCE_RULE = (
+    "QUAN TRỌNG (important=true) khi tin / email có: sự cố, lỗi sản phẩm hàng loạt, khiếu nại khách / NPP, chậm trễ "
+    "giao hàng / tiến độ, vướng mắc cần xử lý, việc GẤP / có hạn gần, cần CEO quyết định / duyệt / ý kiến, rủi ro "
+    "tiền (công nợ, thanh toán, hợp đồng), số liệu bất thường (doanh số tụt mạnh, lệch số), nhân sự nghỉ / thiếu đột "
+    "xuất, lệnh hoặc chỉ đạo của CEO. KHÔNG quan trọng: chào hỏi, xác nhận 'ok', báo cáo số liệu thường ngày bình "
+    "thường, thông báo chung, gửi link họp. summary 1 câu: ai, việc gì, số liệu, hạn, vướng mắc — đủ để CEO hiểu "
+    "không cần đọc nguyên văn. tags 1-5: sản phẩm, khách hàng / NPP, dự án, chủ đề (không dấu, gạch nối)."
+)
+
 DEFAULT_TASK_RULES = """NHẬN DIỆN VIỆC (tạo bằng save_tasks; mỗi việc 1 mục, ghi rõ nguồn):
 - giao_viec: sếp / quản lý giao cho người cụ thể: "Dũng gửi báo giá Hoà Phát trước thứ 6", "nhờ chị Hướng chốt hợp
   đồng", "@Nam check lại đơn 123 nhé". Người làm = assignee (tên như trên Zalo), người giao = assigner.
@@ -107,8 +116,22 @@ NHẮN HỘ & NHẮC (send_zalo_message — máy chủ kiểm tra quyền, giớ
 - CEO (hoặc người được ra lệnh) yêu cầu "nhắn nhóm X ...", "báo Dũng, Hướng ...", "nhắc các trưởng bộ phận ..." -> soạn
   tin rồi send_zalo_message(conversation = nhóm đích, reply_id = câu lệnh đã claim, mentions = người cần @).
   Được nhắn vào MỌI hội thoại đang theo dõi có notify=true (kể cả nhóm chỉ đọc). Xong báo lại CEO đã gửi gì, ở đâu.
-- Lệnh thiếu thông tin (không rõ nhóm, không rõ lịch / nội dung, có 2 người trùng tên): HỎI LẠI CEO, chưa gửi.
+- Lệnh thiếu thông tin: tự tra trước (xem LÀM NGAY bên dưới). Vẫn không rõ nhóm / nội dung, hoặc có 2 người trùng
+  tên: HỎI LẠI CEO, chưa gửi.
 - Lệnh có hẹn giờ ("8h sáng mai nhắn nhóm...") -> send_after; hoặc tạo việc tro_ly_lam / nhac_hen có due_at.
+
+LÀM NGAY KHI LỆNH KHÔNG NÊU THỜI GIAN (ưu tiên cao nhất):
+- CEO / commanders giao cho trợ lý (nhắn hộ, nhắc ai đó, tổng hợp, báo cáo, tra cứu, gửi thông tin) mà KHÔNG nói giờ
+  -> LÀM NGAY trong lượt này: tra cứu, soạn, send_zalo_message KHÔNG đặt send_after, rồi báo lại CEO đã làm gì. Không
+  tạo việc chờ, không hỏi lại về thời gian, không hẹn "em sẽ làm sau".
+- Chỉ thiếu chi tiết nội dung (vd "nhớ lịch" mà không nói lịch nào): TỰ TRA trước (search_zalo, search_reports,
+  list_tasks, get_briefing trong 7 ngày gần nhất). Tìm được một lịch / việc khớp rõ ràng (gần nhất, đúng người được
+  nhắc) -> làm ngay và nêu rõ đã dựa vào nguồn nào. Chỉ hỏi lại khi không tìm được gì, hoặc có nhiều lựa chọn ngang
+  nhau, hoặc không xác định được nhóm / người nhận.
+- Việc tro_ly_lam phát hiện khi quét (không qua @ trợ lý) mà không có giờ -> save_tasks với due_at = now để máy chủ
+  gọi trợ lý làm ngay. Có giờ thì đặt due_at đúng giờ đó.
+- Giao việc cho NGƯỜI KHÁC không có hạn (giao_viec): vẫn ghi nhận việc, due_at trống (không bịa hạn); nếu CEO yêu
+  cầu nhắc người đó mà không nói giờ -> nhắn nhắc ngay.
 - Người KHÔNG phải CEO yêu cầu nhắn hộ / giao việc cho người khác: từ chối lịch sự (máy chủ cũng chặn).
 - Tin nhắn hộ: ngắn gọn, nói rõ là trợ lý nhắn thay CEO ("Em là trợ lý, anh Thái nhờ em nhắc: ..."), có @ người
   nhận, không markdown, không thêm thông tin CEO không yêu cầu. Nhắc tự động do máy chủ soạn sẵn, không cần làm.
@@ -1399,7 +1422,8 @@ def unscanned_messages(limit: int = 80) -> dict:
     with connect() as conn:
         mark = _scan_mark(conn)
         rows = conn.execute(
-            "SELECT m.id, c.name AS conversation, m.sender, m.sent_at, m.text, m.summary, m.important "
+            "SELECT m.id, c.name AS conversation, m.sender, m.sent_at, m.text, m.category, m.summary, m.tags, "
+            "m.important "
             f"FROM zalo_messages m JOIN zalo_conversations c ON c.id = m.conversation_id WHERE {_SCAN_WHERE} "
             "ORDER BY m.id LIMIT ?", (mark, limit)).fetchall()
         remaining = conn.execute(f"SELECT COUNT(*) FROM zalo_messages m WHERE {_SCAN_WHERE}",
@@ -1410,8 +1434,11 @@ def unscanned_messages(limit: int = 80) -> dict:
                        "conversation": r["conversation"]}
                       for r in conn.execute(_TASK_SELECT + " WHERE t.status IN ('open','in_progress') "
                                             "ORDER BY t.due_at IS NULL, t.due_at LIMIT 60")]
-    return {"now": _iso(now), "messages": [dict(r) | {"important": bool(r["important"])} for r in rows],
+    msgs = [dict(r) | {"important": bool(r["important"]), "tags": db.tags_list(r["tags"]),
+                       "reviewed": r["summary"] is not None} for r in rows]
+    return {"now": _iso(now), "messages": msgs,
             "upto_id": rows[-1]["id"] if rows else mark, "remaining": remaining, "pending_emails": pending,
+            "categories": db.categories(), "importance_rule": IMPORTANCE_RULE,
             "open_tasks": open_tasks, "task_rules": task_rules(), "commanders": commanders()}
 
 

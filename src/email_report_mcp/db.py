@@ -268,6 +268,7 @@ _NEW_REPORT_COLUMNS = {
     "labels": "TEXT",        # nhãn Gmail, phân tách dấu phẩy
     "reviewed_at": "TEXT",
     "review_note": "TEXT",
+    "important": "INTEGER NOT NULL DEFAULT 0",  # 1 = email quan trọng (gấp / vướng / cần CEO quyết), đặt khi duyệt
 }
 
 STATUSES = ("pending", "kept", "discarded")
@@ -414,6 +415,39 @@ def _check_date(value: str | None, name: str) -> str | None:
         return date.fromisoformat(str(value).strip()).isoformat()
     except ValueError as e:
         raise ValueError(f"{name} phải có dạng YYYY-MM-DD, nhận được: {value!r}") from e
+
+
+_REL_UNITS = {"m": 1, "p": 1, "ph": 1, "phut": 1, "min": 1, "h": 60, "g": 60, "gio": 60, "d": 1440, "n": 1440,
+              "ngay": 1440, "w": 10080, "t": 10080, "tuan": 10080}
+
+
+def parse_moment(value: str | None, name: str = "since") -> str | None:
+    """Mốc thời gian chính xác tới giờ, trả về ISO theo múi giờ cấu hình.
+    Nhận: khoảng lùi từ bây giờ ('30m', '3h', '3 giờ', '2d', '2 ngày', '1w', '1 tuần'), ngày 'YYYY-MM-DD'
+    (= 00:00 ngày đó) hoặc ngày giờ ISO ('2026-12-09T08:00', thiếu múi giờ = giờ Việt Nam)."""
+    if value is None or str(value).strip() == "":
+        return None
+    s = str(value).strip()
+    key = norm(s).replace(" ", "")
+    if key in ("today", "homnay", "yesterday", "homqua"):
+        d = datetime.now(settings.timezone).date() - timedelta(days=1 if key in ("yesterday", "homqua") else 0)
+        return datetime(d.year, d.month, d.day, tzinfo=settings.timezone).isoformat(timespec="seconds")
+    m = re.fullmatch(r"(\d+(?:[.,]\d+)?)([a-z]+)", key)
+    if m and m.group(2) in _REL_UNITS:
+        minutes = float(m.group(1).replace(",", ".")) * _REL_UNITS[m.group(2)]
+        dt = datetime.now(settings.timezone) - timedelta(minutes=minutes)
+        return dt.replace(microsecond=0).isoformat(timespec="seconds")
+    if len(s) == 10:
+        d = date.fromisoformat(_check_date(s, name))
+        return datetime(d.year, d.month, d.day, tzinfo=settings.timezone).isoformat(timespec="seconds")
+    try:
+        dt = datetime.fromisoformat(s.replace(" ", "T", 1).replace("Z", "+00:00"))
+    except ValueError as e:
+        raise ValueError(f"{name} phải là khoảng lùi ('3h', '2d', '1w'), ngày YYYY-MM-DD hoặc ngày giờ ISO "
+                         f"(2026-12-09T08:00) — nhận được: {value!r}") from e
+    if dt.tzinfo is None:
+        dt = dt.replace(tzinfo=settings.timezone)
+    return dt.astimezone(settings.timezone).replace(microsecond=0).isoformat(timespec="seconds")
 
 
 class Conflict(Exception):
@@ -828,11 +862,13 @@ def review(decisions: list[dict[str, Any]]) -> dict:
                         fields["tags"] = norm_tags(d["tags"])
                     if d.get("report_date"):
                         fields["report_date"] = _check_date(d["report_date"], "report_date")
+                    if d.get("important") is not None:
+                        fields["important"] = int(bool(d["important"]))
                     status = "kept"
                 elif action == "discard":
                     conn.execute("DELETE FROM ocr_queue WHERE report_id=?", (rid,))
                     fields = {"status": "discarded", "body_text": "", "attachments": "[]", "summary": None,
-                              "category": None, "tags": None, "to_addrs": None, "cc_addrs": None,
+                              "category": None, "tags": None, "to_addrs": None, "cc_addrs": None, "important": 0,
                               "reviewed_at": _now(), "review_note": note}
                     status = "discarded"
                 elif action == "pending":
@@ -887,7 +923,7 @@ def purge_discarded(older_than_days: int = 0) -> int:
 _REPORT_COLS = """
     r.id, r.report_date, r.sent_at, r.sender_email,
     COALESCE(e.name, r.sender_name, r.sender_email) AS employee_name,
-    e.department, r.subject, r.source, r.status, r.category, r.tags, r.summary, r.thread_id
+    e.department, r.subject, r.source, r.status, r.category, r.tags, r.summary, r.thread_id, r.important
 """
 _JOIN = "FROM reports r LEFT JOIN employees e ON e.email = r.sender_email"
 
@@ -898,6 +934,8 @@ def _out(row: sqlite3.Row | dict) -> dict:
         d["tags"] = tags_list(d["tags"])
     if "attachments" in d and isinstance(d["attachments"], str):
         d["attachments"] = json.loads(d["attachments"] or "[]")
+    if "important" in d:
+        d["important"] = bool(d["important"])
     return d
 
 
@@ -915,8 +953,12 @@ def _filters(
     sender_domain: str | None = None,
     thread_id: str | None = None,
     q: str | None = None,
+    important_only: bool = False,
+    since: str | None = None,
+    until: str | None = None,
 ) -> None:
-    """Bộ lọc dùng chung. status: kept (mặc định) | pending | discarded | all."""
+    """Bộ lọc dùng chung. status: kept (mặc định) | pending | discarded | all.
+    since / until: mốc chính xác tới giờ theo thời điểm gửi email (xem parse_moment)."""
     df = _check_date(date_from, "date_from")
     dt = _check_date(date_to, "date_to")
     if df:
@@ -925,6 +967,16 @@ def _filters(
     if dt:
         where.append("r.report_date <= ?")
         params.append(dt)
+    s = parse_moment(since, "since")
+    if s:
+        where.append("COALESCE(r.sent_at, r.report_date) >= ?")
+        params.append(s)
+    u = parse_moment(until, "until")
+    if u:
+        where.append("COALESCE(r.sent_at, r.report_date) <= ?")
+        params.append(u)
+    if important_only:
+        where.append("r.important = 1")
     if employee and employee.strip():
         e = employee.strip()
         where.append(
@@ -996,11 +1048,15 @@ def list_reports(
     tag: str | None = None,
     sender_domain: str | None = None,
     order: str = "newest",
+    important_only: bool = False,
+    since: str | None = None,
+    until: str | None = None,
 ) -> dict:
     where: list[str] = []
     params: list[Any] = []
     _filters(where, params, date_from=date_from, date_to=date_to, employee=employee, status=status,
-             category=category, tag=tag, source=source, sender_domain=sender_domain, q=q)
+             category=category, tag=tag, source=source, sender_domain=sender_domain, q=q,
+             important_only=important_only, since=since, until=until)
     w = _where(where)
     limit = max(1, min(limit, 200))
     offset = max(0, offset)
@@ -1039,18 +1095,22 @@ def get_report(report_id: int) -> dict | None:
 def reports_full(
     date_from: str | None, date_to: str | None, employee: str | None, max_chars_each: int, limit: int,
     status: str | None = "kept", category: str | None = None, tag: str | None = None, q: str | None = None,
-    sender_domain: str | None = None,
+    sender_domain: str | None = None, important_only: bool = False, since: str | None = None,
+    until: str | None = None,
 ) -> dict:
     where: list[str] = []
     params: list[Any] = []
     _filters(where, params, date_from=date_from, date_to=date_to, employee=employee, status=status,
-             category=category, tag=tag, q=q, sender_domain=sender_domain)
+             category=category, tag=tag, q=q, sender_domain=sender_domain, important_only=important_only,
+             since=since, until=until)
     w = _where(where)
     with connect() as conn:
         total = conn.execute(f"SELECT COUNT(*) {_JOIN}{w}", params).fetchone()[0]
+        # Vượt giới hạn: giữ email quan trọng + mới nhất, rồi xếp lại theo dòng thời gian
         rows = conn.execute(
-            f"SELECT {_REPORT_COLS}, r.body_text, r.attachments {_JOIN}{w} "
-            "ORDER BY r.report_date, employee_name, r.sent_at LIMIT ?",
+            f"SELECT * FROM (SELECT {_REPORT_COLS}, r.body_text, r.attachments {_JOIN}{w} "
+            "ORDER BY r.important DESC, r.report_date DESC, r.sent_at DESC LIMIT ?) "
+            "ORDER BY report_date, employee_name, sent_at",
             [*params, limit],
         ).fetchall()
     out = []
@@ -1067,30 +1127,41 @@ def reports_full(
 def digest(
     date_from: str | None, date_to: str | None, employee: str | None = None, category: str | None = None,
     tag: str | None = None, q: str | None = None, sender_domain: str | None = None, limit: int = 300,
+    important_only: bool = False, since: str | None = None, until: str | None = None,
 ) -> dict:
-    """Bản tin gọn: mỗi email 1 dòng (tóm tắt hoặc đoạn đầu), nhóm theo phân loại."""
+    """Bản tin gọn: mỗi email 1 dòng (tóm tắt hoặc đoạn đầu), nhóm theo phân loại, kèm danh sách email QUAN TRỌNG.
+    Vượt giới hạn thì giữ email quan trọng + mới nhất (truncated=true)."""
     where: list[str] = []
     params: list[Any] = []
     _filters(where, params, date_from=date_from, date_to=date_to, employee=employee, status="kept",
-             category=category, tag=tag, q=q, sender_domain=sender_domain)
+             category=category, tag=tag, q=q, sender_domain=sender_domain, important_only=important_only,
+             since=since, until=until)
     w = _where(where)
     limit = max(1, min(limit, 1000))
     with connect() as conn:
         total = conn.execute(f"SELECT COUNT(*) {_JOIN}{w}", params).fetchone()[0]
+        n_imp = conn.execute(f"SELECT COUNT(*) {_JOIN}{w}{' AND' if w else ' WHERE'} r.important = 1",
+                             params).fetchone()[0]
         rows = conn.execute(
-            f"SELECT {_REPORT_COLS}, r.body_text {_JOIN}{w} ORDER BY r.report_date, r.sent_at LIMIT ?",
+            f"SELECT * FROM (SELECT {_REPORT_COLS}, r.body_text {_JOIN}{w} "
+            "ORDER BY r.important DESC, r.report_date DESC, r.sent_at DESC LIMIT ?) ORDER BY report_date, sent_at",
             [*params, limit],
         ).fetchall()
     names = {c["code"]: c["name"] for c in categories()}
     groups: dict[str, list[dict]] = {}
+    important: list[dict] = []
     for row in rows:
         d = _out(row)
-        groups.setdefault(d["category"] or "chua_phan_loai", []).append({
-            "id": d["id"], "date": d["report_date"], "from": d["employee_name"], "department": d["department"],
-            "subject": d["subject"], "summary": d["summary"] or _preview(d["body_text"], 300), "tags": d["tags"],
-        })
+        item = {"id": d["id"], "date": d["report_date"], "at": d["sent_at"], "from": d["employee_name"],
+                "department": d["department"], "subject": d["subject"],
+                "summary": d["summary"] or _preview(d["body_text"], 300), "tags": d["tags"],
+                "important": d["important"]}
+        groups.setdefault(d["category"] or "chua_phan_loai", []).append(item)
+        if d["important"]:
+            important.append({**item, "category": d["category"]})
     return {
-        "total_matching": total, "returned": len(rows), "truncated": total > len(rows),
+        "total_matching": total, "important_total": n_imp, "returned": len(rows), "truncated": total > len(rows),
+        "important": important,
         "groups": [{"category": k, "category_name": names.get(k, k), "count": len(v), "items": v}
                    for k, v in sorted(groups.items(), key=lambda kv: -len(kv[1]))],
     }
@@ -1137,6 +1208,9 @@ def search_reports(
     tag: str | None = None,
     sender_domain: str | None = None,
     sort: str = "relevance",
+    important_only: bool = False,
+    since: str | None = None,
+    until: str | None = None,
 ) -> dict:
     tokens = re.findall(r"\w+", norm(query))
     if not tokens:
@@ -1149,7 +1223,8 @@ def search_reports(
         where = ["reports_fts MATCH ?"]
         params: list[Any] = [match]
         _filters(where, params, date_from=date_from, date_to=date_to, employee=employee, status=status,
-                 category=category, tag=tag, sender_domain=sender_domain)
+                 category=category, tag=tag, sender_domain=sender_domain, important_only=important_only,
+                 since=since, until=until)
         base = (f"FROM reports_fts JOIN reports r ON r.id = reports_fts.rowid "
                 f"LEFT JOIN employees e ON e.email = r.sender_email WHERE {' AND '.join(where)}")
         with connect() as conn:
@@ -1200,23 +1275,25 @@ def _phrases(keywords: list[str]) -> list[str]:
 def attention_items(
     date_from: str | None, date_to: str | None, employee: str | None = None, category: str | None = None,
     sender_domain: str | None = None, keywords: list[str] | None = None, only_keywords: bool = False,
-    limit: int = 50,
+    limit: int = 50, since: str | None = None, until: str | None = None,
 ) -> dict:
-    """Email đã giữ có nhắc tới vướng mắc / chậm trễ / gấp / sự cố... (theo danh sách cụm từ)."""
+    """Email đã giữ cần chú ý: đã đánh dấu QUAN TRỌNG khi duyệt, hoặc nhắc tới vướng mắc / chậm trễ / gấp / sự cố...
+    (theo danh sách cụm từ). Email quan trọng xếp trước."""
     phrases = _phrases((keywords or []) if only_keywords else [*ATTENTION_KEYWORDS, *(keywords or [])])
     if not phrases:
         raise ValueError("Danh sách từ khoá rỗng")
     limit = max(1, min(limit, 200))
-    where = ["reports_fts MATCH ?"]
+    match = "r.id IN (SELECT rowid FROM reports_fts WHERE reports_fts MATCH ?)"
+    where = [match if only_keywords else f"({match} OR r.important = 1)"]
     params: list[Any] = [" OR ".join(f'"{p}"' for p in phrases)]
     _filters(where, params, date_from=date_from, date_to=date_to, employee=employee, status="kept",
-             category=category, sender_domain=sender_domain)
-    base = (f"FROM reports_fts JOIN reports r ON r.id = reports_fts.rowid "
-            f"LEFT JOIN employees e ON e.email = r.sender_email WHERE {' AND '.join(where)}")
+             category=category, sender_domain=sender_domain, since=since, until=until)
+    base = f"{_JOIN} WHERE {' AND '.join(where)}"
     with connect() as conn:
         total = conn.execute(f"SELECT COUNT(*) {base}", params).fetchone()[0]
         rows = conn.execute(f"SELECT {_REPORT_COLS}, r.body_text {base} "
-                            "ORDER BY r.report_date DESC, r.sent_at DESC LIMIT ?", [*params, limit]).fetchall()
+                            "ORDER BY r.important DESC, r.report_date DESC, r.sent_at DESC LIMIT ?",
+                            [*params, limit]).fetchall()
     items = []
     counts: dict[str, int] = {}
     for row in rows:
@@ -1538,7 +1615,8 @@ def overview() -> dict:
     with connect() as conn:
         r = conn.execute(
             "SELECT COUNT(*) AS total_reports, MIN(report_date) AS first_date, MAX(report_date) AS last_date, "
-            "COUNT(DISTINCT sender_email) AS senders FROM reports WHERE status='kept'"
+            "COUNT(DISTINCT sender_email) AS senders, COALESCE(SUM(important),0) AS important "
+            "FROM reports WHERE status='kept'"
         ).fetchone()
         by_status = {s: 0 for s in STATUSES}
         by_status.update({row[0]: row[1] for row in conn.execute(

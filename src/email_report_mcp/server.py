@@ -61,7 +61,12 @@ HỎI ĐÁP (email: chỉ dùng email đã giữ):
 - Tình hình với một người / khách hàng (tên miền) / phòng ban: get_sender_profile.
 - Zalo: search_zalo (từ khoá), get_zalo_digest (điểm tin theo nhóm), get_zalo_messages (nguyên văn theo nhóm / ngày),
   get_zalo_replies (những gì đã trả lời trên Zalo).
-Bộ lọc dùng chung: date_from/date_to, employee (email, tên không dấu hoặc phòng ban), category, tag, sender_domain.
+Bộ lọc dùng chung: date_from/date_to, employee (email, tên không dấu hoặc phòng ban), category, tag, sender_domain,
+important_only (chỉ email / tin QUAN TRỌNG), since / until (mốc chính xác tới giờ: '3h', '2d', '1w' tính lùi từ bây
+giờ, hoặc '2026-12-09T08:00') — dùng cho 'mấy tiếng gần đây', 'từ sáng tới giờ', 'từ lần báo cáo trước'.
+TỔNG HỢP CHO CEO: get_briefing (since / date_from) -> nêu trước email.important + zalo.important + email.attention +
+việc quá hạn, rồi tới từng nhóm. Có zalo.unreviewed > 0 thì đọc thêm các tin chưa chấm (get_zalo_messages
+unreviewed_only=true) vì chúng chưa được xét quan trọng. Cần chi tiết thì get_reports_content / get_zalo_messages.
 Luôn tìm CẢ HAI nguồn khi câu hỏi chung chung. Trích dẫn nguồn: email (người gửi, ngày) / Zalo (nhóm, người, giờ).
 Không suy đoán ngoài dữ liệu.
 
@@ -93,6 +98,14 @@ Status = Annotated[
     str,
     Field(description="kept (đã giữ, mặc định) | pending (chờ duyệt) | discarded (đã loại) | all"),
 ]
+Since = Annotated[str | None, Field(
+    description="Từ mốc (chính xác tới giờ): khoảng lùi từ bây giờ '30m', '3h', '2d', '1w' (hoặc '3 giờ', '2 ngày'), "
+                "'hom nay' / 'hom qua' (từ 0h), ngày 'YYYY-MM-DD' hoặc ngày giờ '2026-12-09T08:00' (giờ VN). Có since "
+                "thì không cần date_from",
+    default=None)]
+Until = Annotated[str | None, Field(description="Tới mốc (cùng dạng since), mặc định bây giờ", default=None)]
+ImportantOnly = Annotated[bool, Field(
+    description="Chỉ lấy mục QUAN TRỌNG (sự cố, khiếu nại, gấp, chậm trễ, cần CEO quyết định...)")]
 
 
 # ---------------------------------------------------------------------------
@@ -146,6 +159,9 @@ class ReviewDecision(BaseModel):
         default=None, description="Khi keep: 1-5 tag ngắn (tên dự án, khách hàng, sản phẩm, chủ đề)"
     )
     report_date: str | None = Field(default=None, description="Sửa ngày của nội dung nếu khác ngày gửi (YYYY-MM-DD)")
+    important: bool | None = Field(
+        default=None, description="Khi keep: true nếu email QUAN TRỌNG theo importance_rule (sự cố, khiếu nại, gấp, "
+                                  "hạn gần, cần CEO duyệt / quyết, rủi ro tiền, số liệu bất thường, chỉ đạo của CEO)")
     note: str | None = Field(default=None, description="Lý do ngắn (nên có khi discard hoặc khi phân vân)")
 
 
@@ -168,6 +184,7 @@ def get_pending_emails(
         **data,
         "filter_rules": db.filter_rules(),
         "categories": db.categories(),
+        "importance_rule": tasks.IMPORTANCE_RULE,
         "next_step": "Gọi review_emails với quyết định cho từng id. Lặp lại tới khi total_pending = 0."
         if data["total_pending"] else "Không còn email chờ duyệt.",
     }
@@ -238,15 +255,20 @@ def get_reports_content(
     query: Annotated[str | None, Field(description="Chỉ lấy email chứa các từ này (không dấu được)")] = None,
     max_chars_each: Annotated[int, Field(ge=200, le=20000, description="Cắt bớt mỗi email")] = 4000,
     limit: Annotated[int, Field(ge=1, le=100)] = 40,
+    important_only: ImportantOnly = False,
+    since: Since = None,
+    until: Until = None,
 ) -> dict:
-    """NỘI DUNG ĐẦY ĐỦ các email để đọc kỹ/tổng hợp/so sánh (mặc định: hôm nay).
-    Vd: báo cáo hôm nay của cả nhóm (category=bao_cao_ngay), mọi trao đổi với khách X tuần này."""
-    if not date_from and not date_to and not query and not tag:
+    """NỘI DUNG ĐẦY ĐỦ các email để đọc kỹ/tổng hợp/so sánh (mặc định: hôm nay), kèm văn bản file đính kèm.
+    Vd: báo cáo hôm nay của cả nhóm (category=bao_cao_ngay), mọi trao đổi với khách X tuần này, email quan trọng
+    3 ngày qua (important_only=true, since='3d'). Vượt limit thì giữ email quan trọng + mới nhất."""
+    if not date_from and not date_to and not query and not tag and not since and not until and not important_only:
         date_from = date_to = db.today()
     res = db.reports_full(date_from, date_to, employee, max_chars_each, limit, category=category, tag=tag,
-                          q=query, sender_domain=sender_domain)
-    return {"date_from": date_from, "date_to": date_to, "count": len(res["reports"]),
-            "total_matching": res["total_matching"],
+                          q=query, sender_domain=sender_domain, important_only=important_only, since=since,
+                          until=until)
+    return {"date_from": date_from, "date_to": date_to, "since": db.parse_moment(since), "until":
+            db.parse_moment(until, "until"), "count": len(res["reports"]), "total_matching": res["total_matching"],
             "truncated_list": res["total_matching"] > len(res["reports"]), "reports": res["reports"]}
 
 
@@ -260,15 +282,20 @@ def get_digest(
     sender_domain: Domain = None,
     query: Annotated[str | None, Field(description="Chỉ lấy email chứa các từ này")] = None,
     limit: Annotated[int, Field(ge=1, le=1000)] = 300,
+    important_only: ImportantOnly = False,
+    since: Since = None,
+    until: Until = None,
 ) -> dict:
-    """Điểm tin GỌN cho khoảng thời gian dài/nhiều email: mỗi email 1 dòng (tóm tắt), nhóm theo phân loại.
-    Dùng cho câu hỏi tổng quát: 'tuần này có gì nổi bật', 'tháng 10 làm việc với khách hàng nào',
-    'các vướng mắc gần đây'. Mặc định 7 ngày gần nhất."""
-    if not date_from and not date_to:
+    """Điểm tin GỌN cho khoảng thời gian dài/nhiều email: mỗi email 1 dòng (tóm tắt), nhóm theo phân loại, kèm
+    danh sách email QUAN TRỌNG (important). Dùng cho câu hỏi tổng quát: 'tuần này có gì nổi bật', 'tháng 10 làm việc
+    với khách hàng nào', 'các vướng mắc gần đây'. Mặc định 7 ngày gần nhất (hoặc từ since)."""
+    if not date_from and not date_to and not since:
         t = _date.fromisoformat(db.today())
         date_from, date_to = (t - timedelta(days=6)).isoformat(), t.isoformat()
-    return {"date_from": date_from, "date_to": date_to,
-            **db.digest(date_from, date_to, employee, category, tag, query, sender_domain, limit)}
+    return {"date_from": date_from, "date_to": date_to, "since": db.parse_moment(since),
+            "until": db.parse_moment(until, "until"),
+            **db.digest(date_from, date_to, employee, category, tag, query, sender_domain, limit,
+                        important_only=important_only, since=since, until=until)}
 
 
 @mcp.tool(annotations=READ_ONLY)
@@ -284,11 +311,15 @@ def search_reports(
     sort: Annotated[Literal["relevance", "newest", "oldest"], Field(
         description="relevance = khớp nhất; oldest = theo dòng thời gian (xem diễn biến)")] = "relevance",
     limit: Annotated[int, Field(ge=1, le=100)] = 20,
+    important_only: ImportantOnly = False,
+    since: Since = None,
+    until: Until = None,
 ) -> dict:
     """Tìm kiếm toàn văn (tiêu đề, nội dung, tóm tắt, tag, tên + VĂN BẢN file đính kèm, người gửi), không phân biệt dấu.
     Ưu tiên khớp tất cả từ, nếu không có thì khớp bất kỳ từ nào."""
     return db.search_reports(query, date_from, date_to, employee, limit, status=status, category=category,
-                             tag=tag, sender_domain=sender_domain, sort=sort)
+                             tag=tag, sender_domain=sender_domain, sort=sort, important_only=important_only,
+                             since=since, until=until)
 
 
 @mcp.tool(annotations=READ_ONLY)
@@ -307,11 +338,15 @@ def count_emails(
     query: Annotated[str | None, Field(description="Chỉ đếm email chứa các từ này")] = None,
     status: Status = "kept",
     limit: Annotated[int, Field(ge=1, le=500)] = 100,
+    important_only: ImportantOnly = False,
+    since: Since = None,
+    until: Until = None,
 ) -> dict:
     """Đếm / thống kê / xếp hạng email theo một chiều, có lọc. Vd: số email theo tháng, ai gửi nhiều nhất,
     khách hàng (domain) nào trao đổi nhiều, tag nào nổi bật, bao nhiêu email nhắc tới 'hợp đồng' mỗi tuần."""
     return db.aggregate(group_by, date_from=date_from, date_to=date_to, employee=employee, category=category,
-                        tag=tag, sender_domain=sender_domain, q=query, status=status, limit=limit)
+                        tag=tag, sender_domain=sender_domain, q=query, status=status, limit=limit,
+                        important_only=important_only, since=since, until=until)
 
 
 @mcp.tool(annotations=READ_ONLY)
@@ -336,17 +371,19 @@ def find_attention_items(
     only_keywords: Annotated[bool, Field(
         description="true = chỉ dò các cụm trong keywords, bỏ danh sách mặc định")] = False,
     limit: Annotated[int, Field(ge=1, le=200)] = 50,
+    since: Since = None,
+    until: Until = None,
 ) -> dict:
-    """Dò email cần CHÚ Ý / XỬ LÝ: vướng mắc, khó khăn, chậm/trễ tiến độ, quá hạn, gấp, sự cố, khiếu nại,
-    rủi ro, xin ý kiến/chỉ đạo, đề xuất, công nợ... (mặc định 7 ngày gần nhất, mới nhất trước).
-    Mỗi kết quả có 'matched' (cụm từ khớp) và snippet. Dùng cho: 'có vấn đề gì cần tôi xử lý',
-    'tuần này nhóm gặp vướng mắc gì', 'khách nào đang phàn nàn'."""
-    if not date_from and not date_to:
+    """Dò email cần CHÚ Ý / XỬ LÝ: email đã đánh dấu QUAN TRỌNG (xếp trước) + email nhắc tới vướng mắc, khó khăn,
+    chậm/trễ tiến độ, quá hạn, gấp, sự cố, khiếu nại, rủi ro, xin ý kiến/chỉ đạo, đề xuất, công nợ... (mặc định 7 ngày
+    gần nhất, mới nhất trước). Mỗi kết quả có 'important', 'matched' (cụm từ khớp) và snippet. Dùng cho: 'có vấn đề
+    gì cần tôi xử lý', 'tuần này nhóm gặp vướng mắc gì', 'khách nào đang phàn nàn'."""
+    if not date_from and not date_to and not since:
         t = _date.fromisoformat(db.today())
         date_from, date_to = (t - timedelta(days=6)).isoformat(), t.isoformat()
-    return {"date_from": date_from, "date_to": date_to,
+    return {"date_from": date_from, "date_to": date_to, "since": db.parse_moment(since),
             **db.attention_items(date_from, date_to, employee, category, sender_domain, keywords, only_keywords,
-                                 limit)}
+                                 limit, since=since, until=until)}
 
 
 @mcp.tool(annotations=READ_ONLY)
@@ -561,13 +598,16 @@ def search_zalo(
     date_to: DateStr = None,
     category: Category = None,
     tag: Tag = None,
-    important_only: Annotated[bool, Field(description="Chỉ tin quan trọng")] = False,
+    important_only: ImportantOnly = False,
     sort: Annotated[Literal["relevance", "newest", "oldest"], Field(description="Sắp xếp")] = "relevance",
     limit: Annotated[int, Field(ge=1, le=100)] = 30,
+    since: Since = None,
+    until: Until = None,
 ) -> dict:
     """Tìm toàn văn trong thông tin thu thập từ Zalo (nội dung, tóm tắt, tag, tên nhóm, chữ trong ảnh đã đọc).
     Diễn biến theo thời gian: sort='oldest'. Cần đọc đủ chữ trong ảnh: get_zalo_messages."""
-    return zalo.search(query, conversation, sender, date_from, date_to, category, tag, important_only, sort, limit)
+    return zalo.search(query, conversation, sender, date_from, date_to, category, tag, important_only, sort, limit,
+                       since=since, until=until)
 
 
 @mcp.tool(annotations=READ_ONLY)
@@ -578,16 +618,24 @@ def get_zalo_messages(
     sender: Annotated[str | None, Field(description="Người gửi (một phần tên)")] = None,
     category: Category = None,
     tag: Tag = None,
-    important_only: Annotated[bool, Field(description="Chỉ tin quan trọng")] = False,
-    order: Annotated[Literal["oldest", "newest"], Field(description="Thứ tự thời gian")] = "oldest",
+    important_only: ImportantOnly = False,
+    order: Annotated[Literal["oldest", "newest", "important_first"], Field(
+        description="Thứ tự: oldest / newest; important_first = vượt limit thì giữ tin quan trọng + mới nhất")]
+    = "oldest",
     limit: Annotated[int, Field(ge=1, le=500)] = 100,
     offset: Annotated[int, Field(ge=0)] = 0,
     max_chars_each: Annotated[int, Field(ge=200, le=10000)] = 2000,
+    since: Since = None,
+    until: Until = None,
+    unreviewed_only: Annotated[bool, Field(
+        description="Chỉ tin CHƯA CHẤM (extension lưu nguyên văn, chưa tóm tắt / chưa xét quan trọng) — để chấm "
+                    "bằng classify_zalo_messages")] = False,
 ) -> dict:
-    """Nguyên văn các tin đã lưu theo nhóm / ngày / người (vd 'nhóm Kỹ thuật hôm nay trao đổi gì'). Tin có ảnh kèm
-    images: description, text (chữ đọc được trong ảnh: OCR hoặc Claude đọc), status (ocr_pending = đang chờ OCR)."""
+    """Nguyên văn các tin đã lưu theo nhóm / ngày / giờ / người (vd 'nhóm Kỹ thuật hôm nay trao đổi gì', 'tin 3 tiếng
+    gần đây': since='3h'). Tin có ảnh kèm images: description, text (chữ đọc được trong ảnh: OCR hoặc Claude đọc),
+    status (ocr_pending = đang chờ OCR). unreviewed = số tin khớp bộ lọc mà chưa chấm."""
     return zalo.messages(conversation, sender, date_from, date_to, category, tag, important_only, limit, offset,
-                         order, max_chars_each)
+                         order, max_chars_each, since=since, until=until, unreviewed_only=unreviewed_only)
 
 
 @mcp.tool(annotations=READ_ONLY)
@@ -596,11 +644,36 @@ def get_zalo_digest(
     date_to: Annotated[str | None, Field(description="YYYY-MM-DD, mặc định hôm nay")] = None,
     conversation: ConversationFilter = None,
     category: Category = None,
-    important_only: Annotated[bool, Field(description="Chỉ tin quan trọng")] = False,
+    important_only: ImportantOnly = False,
+    since: Since = None,
+    until: Until = None,
+    sender: Annotated[str | None, Field(description="Người gửi (một phần tên)")] = None,
+    tag: Tag = None,
+    limit: Annotated[int, Field(ge=1, le=500)] = 500,
 ) -> dict:
     """Điểm tin Zalo: nhóm theo hội thoại, mỗi tin một dòng tóm tắt, danh sách tin QUAN TRỌNG riêng.
-    Mặc định hôm nay."""
-    return zalo.digest(date_from, date_to, conversation, category, important_only)
+    Mặc định hôm nay (hoặc từ since). Vượt limit thì giữ tin quan trọng + mới nhất. Có 'unreviewed' -> các tin đó
+    chưa được chấm quan trọng, cần đọc nội dung."""
+    return zalo.digest(date_from, date_to, conversation, category, important_only, limit, since=since, until=until,
+                       sender=sender, tag=tag)
+
+
+class ZaloClassifyItem(BaseModel):
+    id: int = Field(description="id tin Zalo đã lưu")
+    category: str | None = Field(default=None, description="Mã phân loại (dùng chung danh mục với email)")
+    summary: str | None = Field(default=None, description="Tóm tắt 1 câu: ai, việc gì, số liệu, hạn, vướng mắc")
+    tags: list[str] | None = Field(default=None, description="1-5 tag: sản phẩm, khách hàng / NPP, dự án, chủ đề")
+    important: bool | None = Field(default=None, description="Quan trọng theo importance_rule")
+
+
+@mcp.tool(annotations={"readOnlyHint": False, "destructiveHint": False, "idempotentHint": True})
+def classify_zalo_messages(
+    items: Annotated[list[ZaloClassifyItem], Field(description="Tin cần chấm (tối đa 200)")],
+) -> dict:
+    """CHẤM tin Zalo đã lưu: category, summary, tags, important (trường không truyền thì giữ nguyên). Dùng cho tin do
+    Chrome extension lưu nguyên văn (get_unscanned_messages / get_zalo_messages unreviewed_only=true) hoặc để sửa
+    đánh giá sai. Tin chào hỏi / 'ok' / không có thông tin công việc: summary ngắn, important=false (không xoá)."""
+    return zalo.classify_messages([i.model_dump(exclude_none=True) for i in items])
 
 
 @mcp.tool(annotations={"readOnlyHint": False, "destructiveHint": True})
@@ -619,12 +692,17 @@ def get_briefing(
     date_from: Annotated[str | None, Field(description="YYYY-MM-DD, mặc định hôm nay")] = None,
     date_to: Annotated[str | None, Field(description="YYYY-MM-DD, mặc định hôm nay")] = None,
     zalo_important_only: Annotated[bool, Field(description="Phần Zalo chỉ lấy tin quan trọng")] = False,
+    email_important_only: Annotated[bool, Field(description="Phần email chỉ lấy email quan trọng")] = False,
+    since: Since = None,
+    until: Until = None,
 ) -> dict:
-    """ĐIỂM TIN TỔNG HỢP cho CEO trong khoảng ngày (mặc định hôm nay): email đã giữ theo nhóm + email cần chú ý,
-    thông tin Zalo theo nhóm chat + tin quan trọng, số email chờ duyệt, lần quét Zalo gần nhất.
-    Dùng cho 'hôm nay có gì', 'tuần này tình hình thế nào'. Kèm bảng việc (tasks: quá hạn, đến hạn hôm nay, cần
-    xác nhận, xong hôm nay)."""
-    res = zalo.briefing(date_from, date_to, zalo_important_only)
+    """ĐIỂM TIN TỔNG HỢP cho CEO trong khoảng ngày / giờ (mặc định hôm nay; since='3h' / '2026-12-09T08:00' cho
+    'mấy tiếng gần đây', 'từ lần báo trước'): email QUAN TRỌNG + email cần chú ý + email đã giữ theo nhóm, Zalo: tin
+    QUAN TRỌNG + theo nhóm chat (+ số tin chưa chấm), số email chờ duyệt, lần quét Zalo gần nhất, bảng việc (tasks:
+    quá hạn, đến hạn hôm nay, cần xác nhận, xong hôm nay). Dùng cho 'hôm nay có gì', 'tuần này tình hình thế nào',
+    'tổng hợp các việc quan trọng'. Trình bày: mục quan trọng + việc quá hạn trước, rồi từng nhóm."""
+    res = zalo.briefing(date_from, date_to, zalo_important_only, since=since, until=until,
+                        email_important_only=email_important_only)
     a = tasks.agenda(limit=15)
     res["tasks"] = {k: a[k] for k in ("overdue", "due_today", "needs_confirm", "done_today", "counts")}
     return res
@@ -734,13 +812,16 @@ ZALO_REQUEST_PROMPT_TEMPLATE = (
     "nhac_hen (reply_id); 'giao Dũng gửi báo giá trước thứ 6' -> save_tasks giao_viec; '5h chiều tổng hợp báo cáo gửi "
     "anh' -> save_tasks tro_ly_lam (reply_id, due_at); 'xong #12' / 'dời #12 sang thứ 6' / 'huỷ #12' -> update_task; "
     "'việc hôm nay', 'việc của Dũng', 'việc nào trễ' -> get_task_agenda / list_tasks. Trả lời xác nhận kèm #id, hạn, "
-    "mốc nhắc.\n"
+    "mốc nhắc. Lệnh giao cho trợ lý KHÔNG nêu giờ ('tổng hợp báo cáo gửi anh', 'kiểm tra xem ai chưa nộp') -> LÀM "
+    "NGAY trong lượt này và gửi kết quả, không tạo việc chờ, không hỏi giờ.\n"
     "   c. NHẮN HỘ của CEO: 'nhắn nhóm X ...', 'nhắc các trưởng bộ phận Dũng, Hướng nhớ lịch...': xác định nhóm đích "
-    "(tên gần đúng), người cần @, nội dung cần nhắn (vd 'lịch' nào: tìm tin trước đó của CEO, lịch họp gần nhất "
-    "search_zalo / search_reports / list_tasks). ĐỦ thông tin -> soạn tin ngắn nói rõ trợ lý nhắn thay CEO, có '@Tên' "
-    "-> send_zalo_message(conversation = nhóm đích, reply_id, mentions). Nếu nên nhắc lại trước giờ họp thì đề xuất "
-    "(hoặc tạo nhac_hen với remind_in = nhóm đích nếu CEO đã yêu cầu). THIẾU / nhập nhằng (không rõ nhóm, lịch, 2 người "
-    "trùng tên) -> hỏi lại CEO, CHƯA gửi.\n"
+    "(tên gần đúng), người cần @, nội dung cần nhắn — thiếu chi tiết thì TỰ TRA trước (vd 'lịch' nào: tin trước đó "
+    "của CEO, lịch họp / hạn gần nhất liên quan tới người được nhắc: search_zalo, search_reports, get_briefing "
+    "since='7d', list_tasks). Tìm được một nguồn khớp rõ ràng -> soạn tin ngắn nói rõ trợ lý nhắn thay CEO, có '@Tên', "
+    "nêu nội dung cụ thể -> send_zalo_message(conversation = nhóm đích, reply_id, mentions) NGAY (không send_after "
+    "nếu CEO không nêu giờ), rồi báo CEO đã nhắn gì, dựa vào nguồn nào. Nếu nên nhắc lại trước giờ họp thì tạo "
+    "nhac_hen với remind_in = nhóm đích khi CEO đã yêu cầu, còn không thì đề xuất. CHỈ hỏi lại CEO (chưa gửi) khi tra "
+    "xong vẫn không rõ nhóm / nội dung, có nhiều lịch ngang nhau, hoặc 2 người trùng tên.\n"
     "   d. Thành viên báo xong / tiến độ việc của chính mình -> update_task (đúng việc của người đó) + xác nhận ngắn.\n"
     "   e. Người không phải CEO yêu cầu nhắn hộ / giao việc cho người khác / đổi cấu hình -> từ chối lịch sự.\n"
     "3. Gửi câu trả lời / xác nhận vào CHÍNH hội thoại này: send_zalo_message(conversation, text, reply_id). Rồi "
@@ -751,18 +832,26 @@ ZALO_REQUEST_PROMPT_TEMPLATE = (
 SCAN_PROMPT = (
     "QUÉT VIỆC TRONG TIN MỚI (máy chủ gọi khi có tin Zalo mới đã lưu / email chờ lọc). Lượt này KHÔNG gửi tin Zalo "
     "nào — nhắc việc do máy chủ tự gửi đúng giờ.\n"
-    "1. EMAIL: get_pending_emails (limit 20) -> theo filter_rules giữ (category, summary 1-3 câu, 1-5 tags) / loại "
-    "(note lý do) -> review_emails cả lô; lặp tới khi hết. Email đã giữ có VIỆC theo task_rules (giao việc, xin CEO "
-    "duyệt / ý kiến, hạn hợp đồng / thanh toán, chờ phản hồi) -> save_tasks (source_report_id). Email báo đã xong một "
-    "việc đang mở -> update_task status='done'.\n"
-    "2. ZALO: get_unscanned_messages -> đọc từng tin theo task_rules (kèm open_tasks, commanders):\n"
+    "1. EMAIL: get_pending_emails (limit 20) -> theo filter_rules giữ (category, summary 1-3 câu, 1-5 tags, important "
+    "theo importance_rule) / loại (note lý do) -> review_emails cả lô; lặp tới khi hết. Email đã giữ có VIỆC theo "
+    "task_rules (giao việc, xin CEO duyệt / ý kiến, hạn hợp đồng / thanh toán, chờ phản hồi) -> save_tasks "
+    "(source_report_id). Email báo đã xong một việc đang mở -> update_task status='done'.\n"
+    "2. ZALO: get_unscanned_messages -> (a) CHẤM mọi tin reviewed=false theo importance_rule + categories: "
+    "classify_zalo_messages([{id, category, summary 1 câu, tags, important}]) — cả lô một lần; tin cùng người nối "
+    "tiếp nhau thì đọc chung để hiểu ý (vd 'Dòng ốp Eyecare lỗi nhiều, 22w chưa thể ra thị trường' = important). "
+    "(b) đọc từng tin theo task_rules (kèm open_tasks, commanders):\n"
     "   - sếp / quản lý giao việc cho người cụ thể, hẹn lịch, xin CEO duyệt -> save_tasks (conversation = nhóm của "
     "tin, source_zalo_id = id tin, assignee / assigner, due_at quy đổi theo now + due_text nguyên văn). Không rõ "
     "người / hạn -> needs_confirm=true, không đoán.\n"
     "   - người làm báo xong / đang làm / xin dời một việc trong open_tasks -> update_task kèm note (ai, giờ nào).\n"
-    "   - BỎ QUA tin gọi / @ trợ lý (đã xử lý riêng khi extension chuyển tới) và tin trò chuyện thường.\n"
+    "   - CEO giao cho trợ lý (tro_ly_lam) mà không có giờ -> save_tasks due_at = now (máy chủ gọi trợ lý làm ngay).\n"
+    "   - BỎ QUA (không tạo việc) tin gọi / @ trợ lý (đã xử lý riêng khi extension chuyển tới) và tin trò chuyện "
+    "thường — nhưng VẪN chấm ở bước (a).\n"
     "   Xong lô -> mark_messages_scanned(upto_id). remaining > 0 -> lặp lại bước 2.\n"
-    "3. Ghi ngắn: số email giữ / loại, việc mới (#id, người, hạn), việc cập nhật."
+    "3. Còn tin cũ chưa chấm (get_zalo_messages unreviewed_only=true, limit 100) -> chấm bằng classify_zalo_messages "
+    "(tối đa 3 lô mỗi lượt).\n"
+    "4. Ghi ngắn: số email giữ / loại / quan trọng, số tin Zalo đã chấm / quan trọng, việc mới (#id, người, hạn), "
+    "việc cập nhật."
 )
 
 ASSISTANT_JOB_PROMPT_TEMPLATE = (
@@ -775,10 +864,10 @@ ASSISTANT_JOB_PROMPT_TEMPLATE = (
 )
 
 BRIEFING_PROMPT_TEMPLATE = (
-    "Hãy làm điểm tin cho CEO {rng}. Gọi get_briefing để có toàn cảnh email + Zalo + bảng việc, find_attention_items "
-    "để dò việc "
-    "cần xử lý; đọc chi tiết mục quan trọng bằng get_report / get_thread (email, xem đã có ai xử lý chưa) và "
-    "get_zalo_messages (Zalo). Trình bày ngắn gọn:\n"
+    "Hãy làm điểm tin cho CEO {rng}. Gọi get_briefing để có toàn cảnh email + Zalo + bảng việc (email.important, "
+    "email.attention, zalo.important là các mục ưu tiên); zalo.unreviewed > 0 thì đọc thêm get_zalo_messages "
+    "(unreviewed_only=true) vì các tin đó chưa được xét quan trọng; đọc chi tiết mục quan trọng bằng get_report / "
+    "get_thread (email, xem đã có ai xử lý chưa) và get_zalo_messages (Zalo). Trình bày ngắn gọn:\n"
     "(1) Việc cần CEO chú ý / quyết định ngay (vướng mắc, gấp, sự cố, xin duyệt): việc, người / khách liên quan, hạn "
     "chót, mức độ gấp, đề xuất hành động; kèm việc QUÁ HẠN / đến hạn hôm nay từ bảng việc (#id, người làm);\n"
     "(2) Khách hàng & đối tác; (3) Dự án & vận hành (theo từng nhóm Zalo / phòng ban); (4) Tài chính;\n"
@@ -985,7 +1074,8 @@ def get_instructions(
             raise ValueError("viec_tro_ly cần task_id")
         return base | {"steps": ASSISTANT_JOB_PROMPT_TEMPLATE.format(task_id=task_id)}
     if event == "quet_viec":
-        return base | {"steps": SCAN_PROMPT, "task_rules": tasks.task_rules()}
+        return base | {"steps": SCAN_PROMPT, "task_rules": tasks.task_rules(),
+                       "importance_rule": tasks.IMPORTANCE_RULE}
     return base | {"steps": tasks.ROUTINE_INSTRUCTIONS}
 
 
