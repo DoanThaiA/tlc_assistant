@@ -244,6 +244,7 @@ td .badge + .badge { margin-left: 4px; }
 .badge.danger { background: var(--danger-soft); color: var(--danger); }
 .badge.warn { background: var(--warn-soft); color: var(--warn); }
 .badge.primary { background: var(--primary-soft); color: var(--primary); }
+.notice { margin: 0 0 12px; padding: 10px 14px; border-radius: var(--radius); background: var(--warn-soft); color: var(--warn); font-size: 13px; }
 
 /* ---------- Bộ lọc / phân trang ---------- */
 .toolbar { display: flex; flex-wrap: wrap; gap: 10px 12px; padding: 14px 16px; border-bottom: 1px solid var(--line); align-items: end; }

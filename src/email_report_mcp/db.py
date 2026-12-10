@@ -256,6 +256,43 @@ CREATE TABLE IF NOT EXISTS zalo_outbox (
 );
 CREATE INDEX IF NOT EXISTS idx_zalo_outbox_status ON zalo_outbox(status, send_after);
 CREATE INDEX IF NOT EXISTS idx_zalo_outbox_conv ON zalo_outbox(conversation_id, sent_at);
+
+-- ===== LỊCH TỰ ĐỘNG: báo cáo định kỳ trợ lý gửi CEO (xem schedules.py) =====
+CREATE TABLE IF NOT EXISTS ceo_schedules (
+    id               INTEGER PRIMARY KEY,
+    name             TEXT NOT NULL,
+    preset           TEXT NOT NULL DEFAULT 'custom',  -- diem_tin_sang | canh_bao_quan_trong | viec_can_xu_ly | nhac_nop_bao_cao | tong_hop_ngay | thong_ke_tuan | custom
+    instructions     TEXT,                            -- yêu cầu thêm / yêu cầu của lịch tuỳ chỉnh
+    times            TEXT NOT NULL,                   -- JSON ["07:45", "14:00"]
+    weekdays         TEXT NOT NULL,                   -- JSON [1..7], 1 = Thứ Hai
+    conversation_id  INTEGER REFERENCES zalo_conversations(id) ON DELETE SET NULL,  -- NULL = chat riêng với CEO
+    skip_if_empty    INTEGER NOT NULL DEFAULT 0,      -- 1 = không có gì mới thì không gửi
+    enabled          INTEGER NOT NULL DEFAULT 1,
+    active_since     TEXT NOT NULL,                   -- chỉ chạy các giờ sau mốc này (tạo / bật / đổi giờ)
+    created_by       TEXT,
+    created_at       TEXT NOT NULL,
+    updated_at       TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS ceo_schedule_runs (
+    id           INTEGER PRIMARY KEY,
+    schedule_id  INTEGER NOT NULL REFERENCES ceo_schedules(id) ON DELETE CASCADE,
+    slot         TEXT NOT NULL,                   -- giờ chạy theo lịch (ISO)
+    source       TEXT NOT NULL DEFAULT 'auto',    -- auto | manual
+    status       TEXT NOT NULL DEFAULT 'pending', -- pending | fired | done | skipped | failed | expired
+    attempts     INTEGER NOT NULL DEFAULT 0,      -- số lần gọi routine
+    next_try_at  TEXT,
+    fired_at     TEXT,
+    finished_at  TEXT,
+    since        TEXT,                            -- dữ liệu từ mốc này (lượt trước / mặc định theo loại lịch)
+    error        TEXT,
+    note         TEXT,
+    outbox_ids   TEXT,                            -- JSON [id tin trong zalo_outbox]
+    fired_by     TEXT,                            -- server (ROUTINE_WEBHOOK_URL) | extension (Chrome gọi hộ)
+    session_url  TEXT,                            -- link phiên Claude do routine tạo (nếu biết)
+    UNIQUE(schedule_id, slot)
+);
+CREATE INDEX IF NOT EXISTS idx_schedule_runs_status ON ceo_schedule_runs(status, next_try_at);
 """
 
 # Cột thêm sau (tự migrate CSDL cũ). Email cũ mặc định "kept".

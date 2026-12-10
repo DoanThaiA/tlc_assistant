@@ -501,6 +501,70 @@ với CEO không quét (lệnh ở đó đã xử lý khi extension gọi). Lư�
 Trên trang quản trị: tab **Việc & nhắc việc** (lọc, thêm / sửa / đánh dấu xong, lịch sử nhắc, cài đặt nhắc việc và
 quy tắc nhận diện việc) và **Hàng đợi gửi** (xem, huỷ, gửi lại).
 
+## Lịch tự động (báo cáo định kỳ gửi CEO)
+
+Trợ lý tự gửi CEO các báo cáo theo giờ cố định, mặc định vào chat riêng với CEO trên Zalo. Máy chủ giữ đồng hồ: tới giờ
+thì tạo một **lượt chạy** và gọi routine Claude với `[SỰ KIỆN: lich_dinh_ky] run_id=N`. Routine lấy các bước bằng
+`get_instructions(event="lich_dinh_ky", run_id=N)` (máy chủ soạn sẵn theo loại lịch, khoảng dữ liệu và nơi gửi), tra
+cứu bằng các tool có sẵn, gửi kết quả bằng `send_zalo_message(..., run_id=N)` (hàng đợi, extension gửi lên Zalo), rồi
+gọi `finish_schedule_run`.
+
+| Loại (preset) | Giờ mặc định | Nội dung | Dữ liệu từ |
+|---|---|---|---|
+| `diem_tin_sang` Điểm tin sáng | 07:45 | Email + Zalo qua đêm, việc hôm nay, việc quá hạn | 17h ngày làm việc trước |
+| `canh_bao_quan_trong` Cảnh báo tin quan trọng | 10:00, 14:00, 16:30 | Tin gấp / sự cố / khiếu nại / xin ý kiến mới — không có gì thì **không gửi** | Lượt trước (lần đầu 3 giờ) |
+| `viec_can_xu_ly` Việc chờ CEO quyết | 13:30 | Đề xuất, xin duyệt, việc cần CEO xác nhận — không có thì không gửi | Lượt trước (lần đầu 72 giờ) |
+| `nhac_nop_bao_cao` Ai chưa nộp báo cáo | 09:00 | Ai chưa nộp báo cáo ngày (trước 12h: ngày làm việc trước) | — |
+| `tong_hop_ngay` Tổng hợp cuối ngày | 18:00 | Báo cáo trong ngày, việc xong / phát sinh / trễ | 0h hôm nay |
+| `thong_ke_tuan` Tổng kết tuần | Thứ Sáu 17:30 | Nộp báo cáo, email theo nhóm, Zalo theo nhóm, việc trong tuần | Thứ Hai tuần đó |
+| `custom` Tuỳ chỉnh | 08:00 | Theo yêu cầu riêng ghi trong lịch | Lượt trước (lần đầu 24 giờ) |
+
+Sáu lịch mẫu (trừ `custom`) được tạo sẵn ở trạng thái **tắt**. Bật, sửa giờ / ngày / nơi gửi ở tab **Lịch tự động**
+trên trang quản trị, hoặc CEO nhắn trợ lý ("mỗi sáng 7h45 gửi anh điểm tin", "tắt cảnh báo", "lịch nào đang chạy").
+Lịch gửi vào nhóm khác chat CEO chỉ tạo / bật được từ trang quản trị hoặc theo lệnh của CEO (`reply_id`).
+
+Các quy tắc an toàn:
+
+- Lượt chạy chỉ gửi được vào đúng hội thoại của lịch. Lượt chỉ mở trong 3 giờ. Không báo `done` khi chưa gửi tin nào.
+- Máy chủ dừng hoặc chậm quá 90 phút thì **bỏ** lượt lỡ, không gửi báo cáo cũ.
+- Gọi routine lỗi thì thử lại sau 5 rồi 10 phút. Lượt không có kết quả sau 3 giờ thì đóng (`expired`).
+
+**Ai gọi routine** (máy chủ tự chọn, hai bên không gọi trùng vì lượt bị khoá khi một bên nhận):
+
+| Cách | Khi nào | Cấu hình |
+|---|---|---|
+| Máy chủ | Có `ROUTINE_WEBHOOK_URL` | `.env` như mục trên |
+| Chrome extension Zalo → Claude (Maria) ≥ 2.12 | Không có webhook; extension lấy lượt mỗi phút, gọi routine qua cầu nối cục bộ | Popup extension: token routine, ô "Lấy lịch tới giờ…" bật |
+| Lượt định kỳ 15 phút | Không có cả hai | `start_cycle.schedule_runs_due` |
+
+API cho extension (khoá API như `/api/outbox/*`):
+
+```
+POST /api/schedules/claim             {"limit": 3, "worker": "extension"}   -> {"items": [{"run_id", "schedule", "slot", "attempts", "text"}]}
+POST /api/schedules/runs/{id}/fired   {"ok": true, "session_url": "..."}    # hoặc {"ok": false, "error": "HTTP 429"} -> máy chủ xếp lại
+```
+
+Trang quản trị (REST): `GET/POST /api/schedules`, `PUT/DELETE /api/schedules/{id}`, `POST /api/schedules/{id}/run`
+(chạy ngay), `GET /api/schedules/runs`, `GET /api/schedules/runs/{id}`, `POST /api/schedules/runs/{id}/close`.
+Dòng lệnh: `email-report-mcp schedules` (danh sách lịch), `email-report-mcp run-schedule <id>` (chạy ngay, máy chủ tự
+gọi routine), `email-report-mcp routine-test` (gửi `[SỰ KIỆN: kiem_tra]` tới `ROUTINE_WEBHOOK_URL`).
+
+### Chạy luồng từ đầu đến cuối
+
+1. **Máy chủ:** cập nhật code lên VPS (`bash deploy.sh update`). Bảng lịch được tạo tự động và giữ dữ liệu cũ.
+2. **Trang quản trị → Nhóm Zalo:** có hội thoại nhắn riêng với CEO, đã bật trả lời và nhắn chủ động, `allowed_askers`
+   là CEO. Đây là nơi nhận báo cáo.
+3. **Routine Claude:** dùng một routine trigger API, chỉ gắn connector TLC Assistant. Ô Instructions dán prompt nhận các sự
+   kiện `lich_dinh_ky` / `viec_tro_ly` / `quet_viec` / `kiem_tra` / tin @Maria. Lấy prompt ở trang quản trị → *Cài đặt
+   nhắc việc* → **Sao chép**, hoặc dùng bản đầy đủ trong `ZaloBridge\app\routine-tlc-prompt.md`. Tạo token: Edit → Trigger
+   → **+ API** → **Generate token**.
+4. **Người gọi routine** (chọn một):
+   - **Extension:** dán token vào popup, bấm **Lưu** rồi **Gọi thử routine**.
+   - **Máy chủ:** đặt `ROUTINE_WEBHOOK_URL` và `ROUTINE_WEBHOOK_TOKEN`, rồi chạy `email-report-mcp routine-test`.
+5. **Tab Lịch tự động:** bật lịch cần dùng. Ô **Gọi routine** phải hiện "Extension" hoặc "Máy chủ". Bấm **Chạy ngay**
+   một lịch: lượt chuyển *Đã gọi routine* rồi *Xong*, và CEO nhận tin trên Zalo sau ít phút. Lượt lỗi thì bấm vào lượt
+   đó để xem lỗi và link phiên Claude.
+
 ### Ảnh trong tin Zalo
 
 Ảnh có thông tin công việc (chụp bảng tính, chứng từ, hoá đơn, phiếu giao / nhận, màn hình số liệu, biên bản) được
@@ -527,7 +591,7 @@ quy tắc nhận diện việc) và **Hàng đợi gửi** (xem, huỷ, gửi l�
 
 ## Các tool
 
-39 tool, chỉ phục vụ các nhiệm vụ trên. Thao tác quản trị (nhập email tay, xoá email, quản lý nhân viên, dọn email đã
+42 tool, chỉ phục vụ các nhiệm vụ trên. Thao tác quản trị (nhập email tay, xoá email, quản lý nhân viên, dọn email đã
 loại) chỉ làm trên trang quản trị web, không mở qua MCP để trợ lý tự động không thể xoá / sửa nhầm dữ liệu.
 
 **Lượt định kỳ & lọc email**
@@ -577,9 +641,11 @@ loại) chỉ làm trên trang quản trị web, không mở qua MCP để trợ
 | `save_tasks` | Ghi nhận việc (từ Zalo / email / lệnh CEO): khớp người, chống trùng, lên lịch nhắc |
 | `update_task` | Xong / huỷ / dời hạn / đổi người / ghi tiến độ |
 | `list_tasks` / `get_task` / `get_task_agenda` | Danh sách việc (lọc), chi tiết + lịch sử nhắc, lịch việc theo ngày |
-| `send_zalo_message` | Xếp tin vào hàng đợi: trả lời câu hỏi, nhắn hộ theo lệnh CEO, kết quả việc của trợ lý |
+| `send_zalo_message` | Xếp tin vào hàng đợi: trả lời câu hỏi, nhắn hộ theo lệnh CEO, kết quả việc của trợ lý, báo cáo định kỳ (`run_id`) |
 | `get_zalo_outbox` / `mark_zalo_outbox` | Chỉ khi Claude in Chrome là người gửi: lấy tin cần gửi / báo đã gửi |
-| `get_instructions` | Routine chạy theo sự kiện gọi đầu tiên: các bước cho `tin_zalo` / `viec_tro_ly` / `quet_viec` |
+| `get_instructions` | Routine chạy theo sự kiện gọi đầu tiên: các bước cho `tin_zalo` / `viec_tro_ly` / `quet_viec` / `lich_dinh_ky` |
+| `list_schedules` / `save_schedule` | Xem / tạo / sửa / bật / tắt lịch tự động (lệnh CEO kèm `reply_id`) |
+| `finish_schedule_run` | Kết thúc một lượt lịch: `done` / `skipped` / `failed` |
 | `get_unscanned_messages` / `mark_messages_scanned` | Tin Zalo chưa quét việc / đánh dấu đã quét |
 
 **Prompt**
@@ -611,7 +677,8 @@ Lệnh trên chạy kiểm thử đầu-cuối: dựng server HTTP thật trên 
 `tests/attachments_test.py` (đọc file đính kèm + trang lịch sử trả lời), `tests/forward_test.py` (thư chuyển tiếp, thư đính kèm .eml/.msg, .doc/RTF/zip...), `tests/zalo_admin_test.py` (cấu hình hội
 thoại Zalo trên trang quản trị), `tests/ocr_test.py` (OCR với server OCR.space giả, không tốn lượt),
 `tests/zalo_images_test.py` (ảnh Zalo: tải ảnh, chặn tên miền lạ, OCR, Claude tự đọc), `tests/tasks_test.py`
-(công việc & nhắc việc: CEO ra lệnh nhắn hộ, hàng đợi gửi, nhắc theo giờ giả lập, quá hạn, giờ yên lặng).
+(công việc & nhắc việc: CEO ra lệnh nhắn hộ, hàng đợi gửi, nhắc theo giờ giả lập, quá hạn, giờ yên lặng),
+`tests/schedules_test.py` (lịch tự động: tới giờ gọi routine giả, quyền gửi, thử lại, đóng lượt treo, extension lấy lượt).
 
 Muốn nạp dữ liệu cũ từ file JSON (mảng object cùng cấu trúc với body của `/ingest`):
 

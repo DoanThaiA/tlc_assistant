@@ -225,6 +225,33 @@ CHAPTERS: list[dict] = [
                 p("[Hàng đợi gửi](#/outbox) liệt kê mọi tin trợ lý sắp gửi / đã gửi lên Zalo. Tin sai thì bấm **Huỷ** "
                   "trước khi gửi; tin lỗi bấm **Gửi lại**. Máy chạy Chrome extension phải bật thì tin mới được gửi."),
             ]},
+            {"id": "lich-tu-dong", "title": "Lịch tự động (báo cáo định kỳ)", "blocks": [
+                p("Trợ lý tự gửi báo cáo cho giám đốc theo giờ đã hẹn. Tới giờ, máy chủ gọi trợ lý (routine Claude), "
+                  "trợ lý đọc email + Zalo + bảng việc, soạn báo cáo và gửi qua [Hàng đợi gửi](#/outbox)."),
+                table(["Lịch có sẵn (mặc định đang tắt)", "Giờ gợi ý", "Nội dung"],
+                      ["Điểm tin buổi sáng", "07:45 T2–T6", "Tin từ 17h hôm trước: việc cần xử lý ngay, việc quá hạn / "
+                       "đến hạn hôm nay, tin chính theo nhóm"],
+                      ["Cảnh báo tin quan trọng", "10:00, 14:00, 16:30", "Chỉ tin quan trọng MỚI; không có thì không gửi"],
+                      ["Việc đang chờ CEO", "13:30", "Việc chờ duyệt / quyết, chờ người khác phản hồi, cần xác nhận"],
+                      ["Ai chưa nộp báo cáo", "09:00", "Trước 12h kiểm tra ngày làm việc trước, sau 12h kiểm tra hôm nay"],
+                      ["Tổng hợp cuối ngày", "18:00", "Báo cáo trong ngày, vướng mắc, việc xong / trễ / mai đến hạn"],
+                      ["Tổng kết tuần", "17:30 thứ 6", "Số liệu tuần, nổi bật, người thiếu báo cáo, việc còn trễ"]),
+                ol("Vào [Lịch tự động](#/schedules), tích ô **Bật** ở lịch muốn dùng.",
+                   "Bấm **Sửa** để đổi giờ (nhiều giờ cách dấu phẩy), ngày, nơi gửi, hoặc ghi **Yêu cầu thêm** "
+                   "(vd “chỉ nêu khách hàng miền Bắc”).",
+                   "Bấm **Chạy ngay** để thử: vài phút sau giám đốc nhận tin trên Zalo. Bảng **Các lượt chạy** cho biết "
+                   "kết quả từng lượt."),
+                ul("**Tuỳ chỉnh**: tự viết yêu cầu, vd “16h hằng ngày tổng hợp doanh số các NPP từ email và nhóm Kinh "
+                   "doanh”.",
+                   "Giám đốc nhắn trợ lý được: “lịch nào đang chạy”, “mỗi sáng 7h45 gửi anh điểm tin”, “tắt cảnh "
+                   "báo”, “đổi tổng hợp sang 17h”.",
+                   "Máy chủ dừng lâu thì lượt bị lỡ (quá 90 phút) được bỏ qua, không gửi báo cáo cũ.",
+                   "**Không có kết quả**: trợ lý không chạy trong 3 giờ — kiểm tra cấu hình routine."),
+                note("Cần người gọi routine", "Lịch tự động cần một bên gọi routine Claude: Chrome extension Zalo → Claude "
+                     "(Maria) bản 2.12 trở lên (dán token routine trong popup, bật Lịch tự động), hoặc máy chủ có "
+                     "ROUTINE_WEBHOOK_URL và ROUTINE_WEBHOOK_TOKEN. Ô \"Gọi routine\" trên trang Lịch tự động cho biết "
+                     "bên nào đang gọi; \"Chưa có\" thì lịch không chạy.", "warn", A),
+            ]},
             {"id": "tra-loi", "title": "Trợ lý trả lời (lịch sử)", "blocks": [
                 p("Xem lại trợ lý đã trả lời những gì trên Zalo."),
                 img("replies", "Trang Lịch sử trả lời"),

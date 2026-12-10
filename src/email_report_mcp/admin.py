@@ -25,7 +25,7 @@ import anyio
 from starlette.requests import Request
 from starlette.responses import JSONResponse, Response
 
-from . import db, guide, ingest, tasks, users, zalo
+from . import db, guide, ingest, schedules, tasks, users, zalo
 from .config import settings
 
 COOKIE = "erm_session"
@@ -836,6 +836,91 @@ async def outbox_result(request: Request) -> Any:
 
 
 # ---------------------------------------------------------------------------
+# Lịch tự động (báo cáo định kỳ gửi CEO)
+# ---------------------------------------------------------------------------
+@api
+async def schedules_list(_: Request) -> Any:
+    def work() -> dict:
+        schedules.seed_defaults()
+        res = schedules.list_schedules()
+        res["stats"] = schedules.admin_stats()
+        return res
+
+    return await _run(work)
+
+
+@api
+async def schedule_create(request: Request) -> Any:
+    data = await _body(request)
+    return _json(await _run(lambda: schedules.save_schedule(data, _actor(request), via_admin=True)), 201)
+
+
+@api
+async def schedule_update(request: Request) -> Any:
+    sid = int(request.path_params["id"])
+    data = await _body(request)
+    if not await _run(schedules.get_schedule, sid):
+        raise NotFound("Không tìm thấy lịch")
+    return await _run(lambda: schedules.save_schedule(data, _actor(request), sid, via_admin=True))
+
+
+@api
+async def schedule_delete(request: Request) -> Any:
+    sid = int(request.path_params["id"])
+    if not await _run(schedules.delete_schedule, sid):
+        raise NotFound("Không tìm thấy lịch")
+    return {"deleted": 1, "id": sid}
+
+
+@api
+async def schedule_run_now(request: Request) -> Any:
+    sid = int(request.path_params["id"])
+    if not await _run(schedules.get_schedule, sid):
+        raise NotFound("Không tìm thấy lịch")
+    return await _run(lambda: schedules.run_now(sid, _actor(request)))
+
+
+@api
+async def schedule_runs(request: Request) -> Any:
+    return await _run(lambda: schedules.list_runs(_int(request, "schedule_id", 0) or None, _q(request, "status"),
+                                                  _int(request, "limit", 50), _int(request, "offset", 0)))
+
+
+@api
+async def schedule_run_get(request: Request) -> Any:
+    r = await _run(schedules.get_run, int(request.path_params["id"]))
+    if not r:
+        raise NotFound("Không tìm thấy lượt chạy")
+    return r
+
+
+@api
+async def schedule_run_close(request: Request) -> Any:
+    """Đóng tay một lượt đang treo (vd routine không chạy)."""
+    rid = int(request.path_params["id"])
+    if not await _run(schedules.get_run, rid):
+        raise NotFound("Không tìm thấy lượt chạy")
+    return await _run(lambda: schedules.finish_run(rid, "failed", f"Đóng bởi {_actor(request)}"))
+
+
+@api
+async def schedule_claim(request: Request) -> Any:
+    """Chrome extension lấy lượt lịch tới giờ để gọi routine: {limit, worker} -> {items: [{run_id, text, ...}]}.
+    Lượt trả về đã bị khoá (fired); extension phải báo kết quả ở /api/schedules/runs/{id}/fired."""
+    data = await _body(request)
+    return await _run(schedules.claim_runs, str(data.get("worker") or "extension"), int(data.get("limit") or 3))
+
+
+@api
+async def schedule_run_fired(request: Request) -> Any:
+    """Extension báo kết quả gọi routine: {ok: bool, error, session_url}. Lỗi -> máy chủ xếp lại (tối đa 3 lần)."""
+    data = await _body(request)
+    rid = int(request.path_params["id"])
+    return await _run(lambda: schedules.report_fire(rid, bool(data.get("ok")), data.get("error"),
+                                                    data.get("session_url")))
+
+
+# ---------------------------------------------------------------------------
 def register(mcp: Any) -> None:
     route = mcp.custom_route
     route("/", methods=["GET"])(index)
@@ -897,6 +982,16 @@ def register(mcp: Any) -> None:
     route("/api/outbox/{id:int}/result", methods=["POST"])(outbox_result)
     route("/api/outbox/{id:int}/cancel", methods=["POST"])(outbox_cancel)
     route("/api/outbox/{id:int}/retry", methods=["POST"])(outbox_retry)
+    route("/api/schedules", methods=["GET"])(schedules_list)
+    route("/api/schedules", methods=["POST"])(schedule_create)
+    route("/api/schedules/claim", methods=["POST"])(schedule_claim)
+    route("/api/schedules/runs", methods=["GET"])(schedule_runs)
+    route("/api/schedules/runs/{id:int}/fired", methods=["POST"])(schedule_run_fired)
+    route("/api/schedules/runs/{id:int}", methods=["GET"])(schedule_run_get)
+    route("/api/schedules/runs/{id:int}/close", methods=["POST"])(schedule_run_close)
+    route("/api/schedules/{id:int}", methods=["PUT"])(schedule_update)
+    route("/api/schedules/{id:int}", methods=["DELETE"])(schedule_delete)
+    route("/api/schedules/{id:int}/run", methods=["POST"])(schedule_run_now)
     route("/api/employees", methods=["GET"])(employees_list)
     route("/api/employees", methods=["POST"])(employee_create)
     route("/api/employees/import", methods=["POST"])(employees_import)

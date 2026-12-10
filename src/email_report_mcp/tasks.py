@@ -48,7 +48,7 @@ STATUSES = ("open", "in_progress", "done", "cancelled")
 ACTIVE = ("open", "in_progress")
 PRIORITIES = ("normal", "high")
 SOURCES = ("zalo", "email", "ceo", "admin")
-OUTBOX_KINDS = ("reply", "relay", "reminder", "overdue", "digest", "job")
+OUTBOX_KINDS = ("reply", "relay", "reminder", "overdue", "digest", "job", "report")
 OUTBOX_STATUSES = ("queued", "sending", "sent", "failed", "cancelled", "expired")
 MAX_TEXT = 6000
 MAX_ATTEMPTS = 3
@@ -889,16 +889,20 @@ def queue_message(conn: sqlite3.Connection, conv: sqlite3.Row | dict, text: str,
 
 
 def request_send(conversation: str, text: str, reply_id: int | None = None, task_id: int | None = None,
-                 mentions: list[str] | None = None, send_after: str | None = None) -> dict:
+                 mentions: list[str] | None = None, send_after: str | None = None,
+                 run_id: int | None = None) -> dict:
     """Claude xin gửi một tin lên Zalo. Máy chủ kiểm tra quyền rồi xếp vào hàng đợi.
 
     - reply_id + cùng hội thoại với câu hỏi  -> trả lời (reply) — câu hỏi phải đang được claim
     - reply_id + hội thoại khác               -> nhắn hộ (relay) — người ra lệnh phải là CEO / commanders
     - task_id (việc do CEO giao cho trợ lý)   -> kết quả việc (job)
+    - run_id (lượt chạy của lịch tự động)     -> báo cáo định kỳ (report) — chỉ vào hội thoại của lịch
     """
-    if not reply_id and not task_id:
-        raise ValueError("Cần reply_id (câu hỏi / lệnh đã claim_zalo_question) hoặc task_id (việc CEO giao cho "
-                         "trợ lý). Trợ lý không tự ý nhắn khi chưa ai yêu cầu.")
+    if run_id and (reply_id or task_id):
+        raise ValueError("run_id (lịch tự động) không dùng chung với reply_id / task_id")
+    if not reply_id and not task_id and not run_id:
+        raise ValueError("Cần reply_id (câu hỏi / lệnh đã claim_zalo_question), task_id (việc CEO giao cho trợ lý) "
+                         "hoặc run_id (lượt chạy lịch tự động). Trợ lý không tự ý nhắn khi chưa ai yêu cầu.")
     with connect() as conn:
         target = zalo._find_conv(conn, conversation)
         if target is None:
@@ -908,6 +912,11 @@ def request_send(conversation: str, text: str, reply_id: int | None = None, task
         requested_by = "trợ lý"
         tids: list[int] = []
         kind = "job"
+        if run_id:
+            from . import schedules
+
+            kind = "report"
+            requested_by = schedules.authorize_send(conn, run_id, target)
         if reply_id:
             r = conn.execute("SELECT * FROM zalo_replies WHERE id=?", (reply_id,)).fetchone()
             if r is None:
@@ -941,6 +950,10 @@ def request_send(conversation: str, text: str, reply_id: int | None = None, task
                             requested_by=requested_by, send_after=send_after)
         for tid in tids:
             _event(conn, tid, "note", f"Xếp tin gửi {target['name']} (#{res['outbox_id']})", "trợ lý")
+        if run_id:
+            from . import schedules
+
+            schedules.attach_outbox(conn, run_id, res["outbox_id"])
     p = policy()
     res["next_step"] = ("Chrome extension sẽ gửi tin này (thường trong 1 phút). Không tự gõ tin này trên Zalo."
                         if p["outbox_sender"] == "extension" else
@@ -1461,6 +1474,12 @@ def _loop() -> None:
             tick()
         except Exception:  # noqa: BLE001
             log.exception("Bộ hẹn giờ nhắc việc lỗi")
+        try:
+            from . import schedules
+
+            schedules.tick()
+        except Exception:  # noqa: BLE001
+            log.exception("Lịch tự động lỗi")
         time.sleep(max(5, settings.task_tick_seconds))
 
 
@@ -1480,6 +1499,9 @@ ROUTINE_INSTRUCTIONS = """Bạn là trợ lý của CEO TLC. CHỈ dùng connect
 trình duyệt). Mỗi lần chạy nhận MỘT sự kiện. Đọc dòng đầu tin:
 - [SỰ KIỆN: quet_viec] -> gọi get_instructions(event="quet_viec") rồi làm theo.
 - [SỰ KIỆN: viec_tro_ly] task_id=N -> gọi get_instructions(event="viec_tro_ly", task_id=N) rồi làm theo.
+- [SỰ KIỆN: lich_dinh_ky] run_id=N -> gọi get_instructions(event="lich_dinh_ky", run_id=N) rồi làm theo (báo cáo
+  định kỳ cho CEO: tra cứu, gửi bằng send_zalo_message(..., run_id=N), kết thúc bằng finish_schedule_run).
+- [SỰ KIỆN: kiem_tra] -> máy chủ gửi thử: chỉ ghi "OK", không gọi tool gửi tin.
 - Còn lại là tin Zalo do Chrome extension chuyển tới (có người @ trợ lý trong nhóm, hoặc nhắn riêng): lấy tên hội
   thoại, người gửi, thời điểm, nội dung trong tin, gọi get_instructions(event="tin_zalo") rồi làm theo.
 Mọi tin gửi lên Zalo CHỈ qua send_zalo_message (máy chủ xếp hàng, extension gửi) — không tự gửi cách khác.
