@@ -1075,8 +1075,8 @@ def send_zalo_message(
     run_id: Annotated[int | None, Field(description="Lượt chạy lịch tự động ([SỰ KIỆN: lich_dinh_ky] run_id) mà tin "
                                                     "này là báo cáo — chỉ gửi vào hội thoại của lịch")] = None,
 ) -> dict:
-    """GỬI TIN LÊN ZALO qua hàng đợi của máy chủ (Chrome extension gửi; outbox_sender='claude' thì Claude tự gửi bằng
-    get_zalo_outbox). Máy chủ kiểm tra: hội thoại đang theo dõi + bật notify; trả lời phải có câu hỏi đã claim; nhắn hộ
+    """GỬI TIN LÊN ZALO: máy chủ kiểm tra quyền rồi xếp hàng (outbox_sender='extension': extension gửi;
+    'claude': chính Claude gửi ngay bằng Claude in Chrome — get_zalo_outbox -> gõ trên Zalo Web -> mark_zalo_outbox). Máy chủ kiểm tra: hội thoại đang theo dõi + bật notify; trả lời phải có câu hỏi đã claim; nhắn hộ
     sang hội thoại khác chỉ khi người ra lệnh là CEO; báo cáo định kỳ (run_id) chỉ vào hội thoại của lịch; giới hạn số
     tin mỗi giờ. Tin trả lời gửi xong máy chủ tự ghi vào nhật ký trả lời."""
     return tasks.request_send(conversation, text, reply_id, task_id, mentions, send_after, run_id)
@@ -1198,8 +1198,9 @@ def get_zalo_outbox(
     limit: Annotated[int, Field(ge=1, le=20)] = 5,
     conversation: ConversationFilter = None,
 ) -> dict:
-    """CHỈ khi outbox_sender='claude' (Claude in Chrome tự gửi): lấy các tin tới giờ gửi (đã khoá 5 phút cho lượt
-    này). Gửi từng tin đúng hội thoại rồi gọi mark_zalo_outbox."""
+    """Khi outbox_sender='claude': nhận tin cần gửi (sau send_zalo_message, hoặc sự kiện [SỰ KIỆN: gui_tin]) để chính
+    Claude gõ trên Zalo Web bằng Claude in Chrome, @ đúng người bằng danh sách gợi ý của Zalo. Tin được khoá 15 phút
+    cho lượt này. Gửi từng tin đúng hội thoại, đúng nguyên văn, rồi gọi mark_zalo_outbox."""
     return tasks.claim_outbox(limit, "claude", conversation)
 
 

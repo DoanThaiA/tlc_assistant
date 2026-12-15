@@ -457,7 +457,13 @@ Claude chạy trễ.
    → tin vào hàng đợi; chỉ CEO (và người trong *Người được ra lệnh*) mới được nhắn hộ sang hội thoại khác.
 3. Máy chủ (mỗi 30 giây): tới mốc nhắc thì xếp tin nhắc; quá hạn 30 phút chưa xong thì báo CEO; 08:00 điểm việc,
    17:30 tổng kết; không nhắn 21:00–07:30 và Chủ nhật (trừ nhắc hẹn).
-4. Chrome extension lấy tin trong hàng đợi và gửi lên Zalo (hoặc Claude in Chrome nếu chọn *Claude* trong cài đặt).
+4. Bên gửi lấy tin trong hàng đợi và gửi lên Zalo, theo cài đặt *Ai gửi tin trong hàng đợi*:
+   - *Claude in Chrome* (nên dùng): chính routine "TLC – Trợ lý sự kiện" gửi. Sau `send_zalo_message` nó gọi
+     `get_zalo_outbox`, mở Zalo Web bằng Claude in Chrome, gõ tin, chọn @ đúng người trong danh sách gợi ý (tên trong
+     việc có thể khác tên Zalo), rồi `mark_zalo_outbox`. Tin máy chủ tự xếp (nhắc việc, quá hạn, điểm việc) thì máy
+     chủ gọi routine với `[SỰ KIỆN: gui_tin]` (tối đa 5 phút một lần). Routine cần được cấp quyền trình duyệt cho
+     `chat.zalo.me` trên trang routine. Khi chọn chế độ này, `/api/outbox/claim` của extension luôn trả rỗng.
+   - *Chrome extension*: extension tự gõ và tự chọn @ (dễ chọn sai / không chọn được người, mất xuống dòng).
 5. Người làm báo "xong rồi", CEO nhắn "xong #12" / "dời #12 sang thứ 2" → `update_task`.
 
 **Hợp đồng với Chrome extension** (header `Authorization: Bearer <MCP_API_KEY>`, như `/ingest`)
