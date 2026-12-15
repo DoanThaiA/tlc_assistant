@@ -791,7 +791,7 @@ CYCLE_PROMPT = (
     "5. VIỆC CỦA TRỢ LÝ tới giờ (tasks.assistant_jobs_due): làm theo prompt lam_viec_tro_ly (tra cứu -> "
     "send_zalo_message(task_id) -> update_task done).\n"
     "6. CHỈ KHI outbox.sender='claude' và outbox.pending > 0: get_zalo_outbox -> mỗi tin mở đúng hội thoại (kiểm tra "
-    "tiêu đề), gõ nội dung; '@Tên' thì gõ '@' + tên rồi CHỌN đúng người trong gợi ý; gửi -> mark_zalo_outbox (sent / "
+    "tiêu đề), gõ nội dung nguyên văn (tên người chỉ là chữ, không gắn thẻ @); gửi -> mark_zalo_outbox (sent / "
     "failed + lỗi). outbox.sender='extension' thì KHÔNG tự gửi tin trong hàng đợi.\n"
     "7. Báo cáo ngắn trong Claude (KHÔNG gửi lên Zalo): email đã giữ / loại, nhóm đã quét + số mục lưu, câu đã trả "
     "lời (hội thoại, người hỏi), việc mới / việc xong, tin đã nhắn hộ, tin QUAN TRỌNG (nhóm, người, nội dung), hội "
@@ -831,10 +831,10 @@ ZALO_REQUEST_PROMPT_TEMPLATE = (
     "mốc nhắc. Lệnh giao cho trợ lý KHÔNG nêu giờ ('tổng hợp báo cáo gửi anh', 'kiểm tra xem ai chưa nộp') -> LÀM "
     "NGAY trong lượt này và gửi kết quả, không tạo việc chờ, không hỏi giờ.\n"
     "   c. NHẮN HỘ của CEO: 'nhắn nhóm X ...', 'nhắc các trưởng bộ phận Dũng, Hướng nhớ lịch...': xác định nhóm đích "
-    "(tên gần đúng), người cần @, nội dung cần nhắn — thiếu chi tiết thì TỰ TRA trước (vd 'lịch' nào: tin trước đó "
+    "(tên gần đúng), người cần nhắc, nội dung cần nhắn — thiếu chi tiết thì TỰ TRA trước (vd 'lịch' nào: tin trước đó "
     "của CEO, lịch họp / hạn gần nhất liên quan tới người được nhắc: search_zalo, search_reports, get_briefing "
-    "since='7d', list_tasks). Tìm được một nguồn khớp rõ ràng -> soạn tin ngắn nói rõ trợ lý nhắn thay CEO, có '@Tên', "
-    "nêu nội dung cụ thể -> send_zalo_message(conversation = nhóm đích, reply_id, mentions) NGAY (không send_after "
+    "since='7d', list_tasks). Tìm được một nguồn khớp rõ ràng -> soạn tin ngắn nói rõ trợ lý nhắn thay CEO, ghi tên người cần nhắc (KHÔNG dùng @), "
+    "nêu nội dung cụ thể -> send_zalo_message(conversation = nhóm đích, reply_id) NGAY (không send_after "
     "nếu CEO không nêu giờ), rồi báo CEO đã nhắn gì, dựa vào nguồn nào. Nếu nên nhắc lại trước giờ họp thì tạo "
     "nhac_hen với remind_in = nhóm đích khi CEO đã yêu cầu, còn không thì đề xuất. CHỈ hỏi lại CEO (chưa gửi) khi tra "
     "xong vẫn không rõ nhóm / nội dung, có nhiều lịch ngang nhau, hoặc 2 người trùng tên.\n"
@@ -974,7 +974,7 @@ class TaskIn(BaseModel):
                                                                "trong nhóm này)")
     remind_in: str | None = Field(default=None, description="Nhắc trong hội thoại này thay vì mặc định (vd nhắc lịch "
                                                             "cho Dũng, Hướng trong nhóm Ban lãnh đạo)")
-    mentions: list[str] | None = Field(default=None, description="Tên Zalo cần @ khi nhắc (mặc định = assignee)")
+    mentions: list[str] | None = Field(default=None, description="Tên Zalo người được nhắc (mặc định = assignee); tin chỉ ghi tên, không gắn thẻ @")
     remind_at: list[str] | None = Field(default=None, description="Mốc nhắc CEO chỉ định (ISO). Bỏ trống = máy chủ "
                                                                   "tự tính theo chính sách nhắc")
     priority: Literal["normal", "high"] = "normal"
@@ -991,7 +991,7 @@ def save_tasks(
     items: Annotated[list[TaskIn], Field(description="Các việc cần theo dõi (tối đa 50)")],
 ) -> dict:
     """Ghi nhận VIỆC cần theo dõi / nhắc (từ tin Zalo, email, hoặc lệnh của CEO). Máy chủ chống trùng, khớp tên
-    người với danh sách nhân viên để @ đúng người, tự tính mốc nhắc theo hạn. Trả về created (kèm #id, mốc nhắc),
+    người với danh sách nhân viên để nhận đúng người, tự tính mốc nhắc theo hạn. Trả về created (kèm #id, mốc nhắc),
     duplicates (đã có -> update_task nếu cần), possible_duplicates, warnings (tên trùng -> hỏi lại CEO)."""
     if len(items) > 50:
         raise ValueError("Tối đa 50 việc mỗi lần")
@@ -1064,19 +1064,19 @@ def send_zalo_message(
     conversation: ConversationName,
     text: Annotated[str, Field(description="Nội dung gửi, không markdown, trình bày TỪNG DÒNG (mỗi ý một dòng '- ', "
                                        "các phần cách một dòng trống; đoạn quá dài viết liền sẽ được máy chủ tự ngắt dòng). "
-                                       "Người cần @ viết '@Tên' trong nội dung")],
+                                       "Người được nhắc chỉ ghi TÊN, KHÔNG dùng @ (máy chủ tự bỏ @)")],
     reply_id: Annotated[int | None, Field(
         description="reply_id của câu hỏi / lệnh (claim_zalo_question). Cùng hội thoại = trả lời; hội thoại khác = "
                     "nhắn hộ (chỉ khi người ra lệnh là CEO / commanders)")] = None,
     task_id: Annotated[int | None, Field(description="Việc CEO giao cho trợ lý (tro_ly_lam) mà tin này là kết quả")]
     = None,
-    mentions: Annotated[list[str] | None, Field(description="Tên Zalo cần @ (khớp các '@Tên' trong text)")] = None,
+    mentions: Annotated[list[str] | None, Field(description="Không dùng nữa (tin không gắn thẻ @), bỏ trống")] = None,
     send_after: Annotated[str | None, Field(description="Hẹn giờ gửi (ISO 8601), bỏ trống = gửi ngay")] = None,
     run_id: Annotated[int | None, Field(description="Lượt chạy lịch tự động ([SỰ KIỆN: lich_dinh_ky] run_id) mà tin "
                                                     "này là báo cáo — chỉ gửi vào hội thoại của lịch")] = None,
 ) -> dict:
-    """GỬI TIN LÊN ZALO: máy chủ kiểm tra quyền rồi xếp hàng (outbox_sender='extension': extension gửi;
-    'claude': chính Claude gửi ngay bằng Claude in Chrome — get_zalo_outbox -> gõ trên Zalo Web -> mark_zalo_outbox). Máy chủ kiểm tra: hội thoại đang theo dõi + bật notify; trả lời phải có câu hỏi đã claim; nhắn hộ
+    """GỬI TIN LÊN ZALO qua hàng đợi của máy chủ (Chrome extension gửi; outbox_sender='claude' thì Claude tự gửi bằng
+    get_zalo_outbox). Máy chủ kiểm tra: hội thoại đang theo dõi + bật notify; trả lời phải có câu hỏi đã claim; nhắn hộ
     sang hội thoại khác chỉ khi người ra lệnh là CEO; báo cáo định kỳ (run_id) chỉ vào hội thoại của lịch; giới hạn số
     tin mỗi giờ. Tin trả lời gửi xong máy chủ tự ghi vào nhật ký trả lời."""
     return tasks.request_send(conversation, text, reply_id, task_id, mentions, send_after, run_id)
@@ -1198,9 +1198,8 @@ def get_zalo_outbox(
     limit: Annotated[int, Field(ge=1, le=20)] = 5,
     conversation: ConversationFilter = None,
 ) -> dict:
-    """Khi outbox_sender='claude': nhận tin cần gửi (sau send_zalo_message, hoặc sự kiện [SỰ KIỆN: gui_tin]) để chính
-    Claude gõ trên Zalo Web bằng Claude in Chrome, @ đúng người bằng danh sách gợi ý của Zalo. Tin được khoá 15 phút
-    cho lượt này. Gửi từng tin đúng hội thoại, đúng nguyên văn, rồi gọi mark_zalo_outbox."""
+    """CHỈ khi outbox_sender='claude' (Claude in Chrome tự gửi): lấy các tin tới giờ gửi (đã khoá 5 phút cho lượt
+    này). Gửi từng tin đúng hội thoại rồi gọi mark_zalo_outbox."""
     return tasks.claim_outbox(limit, "claude", conversation)
 
 

@@ -824,12 +824,7 @@ async def outbox_claim(request: Request) -> Any:
     """Chrome extension lấy tin tới giờ gửi: {limit, worker, conversation}. Tin được khoá 5 phút."""
     data = await _body(request)
     limit = int(data.get("limit") or 5)
-    worker = str(data.get("worker") or "extension")
-    if (await _run(tasks.policy))["outbox_sender"] == "claude" and not worker.startswith("claude"):
-        # Claude in Chrome đang là bên gửi: extension không lấy tin (tránh hai bên cùng gửi / gắn thẻ sai)
-        return {"now": tasks._iso(tasks._now()), "count": 0, "items": [], "sender": "claude",
-                "note": "outbox_sender=claude: tin do Claude in Chrome gửi, extension không lấy"}
-    return await _run(tasks.claim_outbox, limit, worker, data.get("conversation"))
+    return await _run(tasks.claim_outbox, limit, str(data.get("worker") or "extension"), data.get("conversation"))
 
 
 @api

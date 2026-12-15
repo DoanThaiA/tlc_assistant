@@ -1973,7 +1973,7 @@ async function taskSettings(box) {
       "Có tin Zalo / email mới thì gọi routine ghi nhận việc được giao. 0 = tắt"),
     h("label", {}, "Ai gửi tin trong hàng đợi", h("select", { name: "outbox_sender" },
       h("option", { value: "extension", selected: p.outbox_sender === "extension" }, "Chrome extension"),
-      h("option", { value: "claude", selected: p.outbox_sender === "claude" }, "Claude in Chrome (routine Trợ lý sự kiện tự gõ trên Zalo Web — @ đúng người)"))),
+      h("option", { value: "claude", selected: p.outbox_sender === "claude" }, "Claude in Chrome (chỉ khi còn lượt định kỳ trên máy)"))),
     h("label", {}, "Hội thoại nhận nhắc của CEO", h("select", { name: "ceo_conversation" },
       h("option", { value: "" }, `(tự động${data.ceo_conversation ? ": " + data.ceo_conversation : ""})`),
       directs.map((c) => h("option", { value: c.name, selected: c.name === p.ceo_conversation }, c.name)))),
