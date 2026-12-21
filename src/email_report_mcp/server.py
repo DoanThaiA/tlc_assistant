@@ -26,7 +26,7 @@ from starlette.middleware import Middleware
 from starlette.requests import Request
 from starlette.responses import JSONResponse
 
-from . import admin, db, ingest, schedules, tasks, zalo
+from . import admin, db, hotline, ingest, schedules, tasks, zalo
 from .config import settings
 
 log = logging.getLogger("email_report_mcp")
@@ -47,8 +47,10 @@ Không có gì mới thì dừng ngay.
 
 CÔNG VIỆC: việc hôm nay / quá hạn / sắp tới: get_task_agenda; tìm việc: list_tasks (q, assignee, status); chi tiết +
 lịch sử nhắc: get_task. Tạo: save_tasks (type: giao_viec | sep_can_lam | cho_phan_hoi | tro_ly_lam | nhac_hen).
-Cập nhật / xong / dời hạn / huỷ: update_task. Máy chủ TỰ nhắc theo hạn (trước hạn, sáng ngày đến hạn), báo CEO việc
-quá hạn, gửi điểm việc 8h sáng và tổng kết chiều — Claude KHÔNG tự nhắc lại.
+Cập nhật / xong / dời hạn / huỷ: update_task. CA HOTLINE (lỗi sản phẩm báo trong nhóm Hotline): save_hotline_cases /
+update_hotline_case khi quét tin, xem sổ: list_hotline_cases — máy chủ tự ghi sang Google Sheet. Máy chủ TỰ nhắc
+theo hạn (trước hạn, sáng ngày đến hạn), báo CEO việc quá hạn, gửi điểm việc 8h sáng và tổng kết chiều — Claude KHÔNG
+tự nhắc lại.
 
 LỊCH TỰ ĐỘNG (báo cáo định kỳ gửi CEO: điểm tin sáng, cảnh báo tin quan trọng, việc chờ CEO, ai chưa nộp báo cáo,
 tổng hợp cuối ngày, tổng kết tuần, tuỳ chỉnh): máy chủ giữ giờ, tới giờ gọi routine với [SỰ KIỆN: lich_dinh_ky]
@@ -476,6 +478,7 @@ def start_cycle() -> dict:
     ctx = zalo.cycle_context()
     extra = tasks.cycle_summary()
     ctx.update(extra)
+    ctx["hotline"] = hotline.scan_context()
     steps = ctx["next_steps"]
     if extra["tasks"]["assistant_jobs_due"]:
         steps.insert(-1, "Có việc CEO giao cho trợ lý đã tới giờ (tasks.assistant_jobs_due): làm theo prompt "
@@ -762,6 +765,9 @@ CYCLE_PROMPT = (
     "(conversation = nhóm này, source_zalo_id = id tin đã lưu, assignee / assigner / due_at / due_text). Người làm "
     "báo xong / đang làm / xin dời hạn một việc đang mở (đối chiếu tasks và list_tasks(assignee=...)) -> update_task "
     "kèm note (ai, giờ nào). Không chắc -> needs_confirm=true, không đoán.\n"
+    "   CA HOTLINE: nhóm thuộc hotline.conversations -> theo hotline.rules: lỗi sản phẩm mới -> save_hotline_cases "
+    "(source_zalo_id); phản hồi / nguyên nhân / hướng xử lý / xong một ca trong hotline.open_cases -> "
+    "update_hotline_case.\n"
     "4. HỘI THOẠI TRẢ LỜI (reply_conversations: nhắn riêng với CEO, hoặc nhóm trợ lý) có tin mới hoặc có "
     "unfinished_replies: mở, kiểm tra TIÊU ĐỀ đúng tên hội thoại. Tin bên PHẢI là của tài khoản này (bỏ qua), bên TRÁI "
     "là của người khác (trong nhóm, tên người gửi hiện phía trên tin). Với mỗi câu hỏi / yêu cầu mới sau mốc (gộp các "
@@ -871,6 +877,9 @@ SCAN_PROMPT = (
     "người / hạn -> needs_confirm=true, không đoán.\n"
     "   - người làm báo xong / đang làm / xin dời một việc trong open_tasks -> update_task kèm note (ai, giờ nào).\n"
     "   - CEO giao cho trợ lý (tro_ly_lam) mà không có giờ -> save_tasks due_at = now (máy chủ gọi trợ lý làm ngay).\n"
+    "   - tin thuộc nhóm Hotline (hotline.conversations): làm theo hotline.rules — phản ánh lỗi sản phẩm mới -> "
+    "save_hotline_cases; nhà máy phản hồi / nêu nguyên nhân / hướng xử lý / xử lý xong một ca trong "
+    "hotline.open_cases -> update_hotline_case. (Vẫn tạo việc nếu có giao việc theo task_rules.)\n"
     "   - BỎ QUA (không tạo việc) tin gọi / @ trợ lý (đã xử lý riêng khi extension chuyển tới) và tin trò chuyện "
     "thường — nhưng VẪN chấm ở bước (a).\n"
     "   Xong lô -> mark_messages_scanned(upto_id). remaining > 0 -> lặp lại bước 2.\n"
@@ -1062,6 +1071,72 @@ def get_task_agenda(date: DateStr = None) -> dict:
     return tasks.agenda(date)
 
 
+# ---------------------------------------------------------------------------
+# SỔ CA HOTLINE (hotline.py): lỗi / phản hồi sản phẩm trong nhóm Hotline -> tự ghi vào Google Sheet
+# ---------------------------------------------------------------------------
+class HotlineCaseIn(BaseModel):
+    source_zalo_id: int | None = Field(default=None, description="id tin Zalo báo lỗi đầu tiên (máy chủ lấy giờ "
+                                                                 "nhận, người báo, nhóm từ tin này; chống trùng)")
+    product: str = Field(description="Mã / tên sản phẩm ngắn gọn như trong tin (vd 'Led dây S28', 'Pha điện lưới "
+                                     "200w')")
+    issue: str = Field(description="Nội dung vấn đề 1 câu, kèm NPP / đại lý nếu có")
+    reporter: str | None = Field(default=None, description="Người báo (mặc định = người gửi tin nguồn)")
+    received_at: str | None = Field(default=None, description="Giờ nhận ISO (mặc định = giờ tin nguồn)")
+    department: str | None = Field(default=None, description="Bộ phận phụ trách: Kỹ thuật | Chất lượng | Đóng gói | "
+                                                             "Kho vận | NCC | Sản xuất | Bảo hành. Không rõ: trống")
+    cause: str | None = Field(default=None, description="Nguyên nhân (nếu đã nêu)")
+    note: str | None = Field(default=None, description="Hướng xử lý / ghi chú (thu hồi về QAC, gửi bù, đổi trả...)")
+    response_zalo_id: int | None = Field(default=None, description="id tin phản hồi đầu tiên của nhà máy / QA")
+
+
+@mcp.tool(annotations={"readOnlyHint": False, "destructiveHint": False, "idempotentHint": True})
+def save_hotline_cases(
+    items: Annotated[list[HotlineCaseIn], Field(description="Các ca mới (tối đa 30)")],
+) -> dict:
+    """Ghi CA HOTLINE mới (phản ánh lỗi / sự cố sản phẩm trong nhóm Hotline) vào sổ; máy chủ tự đưa sang Google
+    Sheet tổng hợp hotline. Trùng tin nguồn -> duplicates; cùng người báo + sản phẩm trong 3 ngày -> possible_duplicates
+    (xem lại, ca cũ thì dùng update_hotline_case)."""
+    if len(items) > 30:
+        raise ValueError("Tối đa 30 ca mỗi lần")
+    return hotline.save_cases([x.model_dump() for x in items])
+
+
+@mcp.tool(annotations={"readOnlyHint": False, "destructiveHint": False, "idempotentHint": True})
+def update_hotline_case(
+    case_id: Annotated[int, Field(description="Mã ca (số trong HL-<số>)")],
+    response_zalo_id: Annotated[int | None, Field(description="id tin phản hồi đầu tiên của nhà máy / QA (máy chủ "
+                                                              "tự lấy ngày phản hồi, giữ tin sớm nhất)")] = None,
+    department: Annotated[str | None, Field(description="Bộ phận phụ trách")] = None,
+    cause: Annotated[str | None, Field(description="Nguyên nhân")] = None,
+    note: Annotated[str | None, Field(description="Ghi chú / hướng xử lý (ghi ĐẦY ĐỦ: nội dung cũ + ý mới)")] = None,
+    product: Annotated[str | None, Field(description="Sửa mã SP")] = None,
+    issue: Annotated[str | None, Field(description="Sửa nội dung vấn đề")] = None,
+    reporter: Annotated[str | None, Field(description="Sửa người báo")] = None,
+    received_at: Annotated[str | None, Field(description="Sửa giờ nhận (ISO)")] = None,
+    closed: Annotated[bool | None, Field(description="true = đã xử lý xong cho khách, false = mở lại")] = None,
+) -> dict:
+    """Cập nhật diễn biến một ca Hotline: phản hồi đầu tiên, nguyên nhân, hướng xử lý, bộ phận, đóng ca. Dòng tương
+    ứng trong Google Sheet được cập nhật ở lần đồng bộ sau (ô người dùng đã tự sửa thì giữ nguyên)."""
+    return hotline.update_case(case_id, {
+        "response_zalo_id": response_zalo_id, "department": department, "cause": cause, "note": note,
+        "product": product, "issue": issue, "reporter": reporter, "received_at": received_at, "closed": closed})
+
+
+@mcp.tool(annotations=READ_ONLY)
+def list_hotline_cases(
+    status: Annotated[Literal["all", "open", "closed", "unresponded", "unsynced"], Field(
+        description="open = đang xử lý, unresponded = chưa có phản hồi, unsynced = chưa ghi vào Sheet")] = "all",
+    q: Annotated[str | None, Field(description="Từ khoá: sản phẩm, vấn đề, nguyên nhân... (không dấu được)")] = None,
+    reporter: Annotated[str | None, Field(description="Người báo (một phần tên)")] = None,
+    since: Annotated[str | None, Field(description="Từ mốc: '7d', 'hom nay', 'YYYY-MM-DD'")] = None,
+    until: Annotated[str | None, Field(description="Tới mốc")] = None,
+    limit: Annotated[int, Field(ge=1, le=500)] = 50,
+) -> dict:
+    """Sổ ca Hotline (mới nhất trước): mã HL-, ngày nhận, người báo, sản phẩm, vấn đề, bộ phận, nguyên nhân, ghi chú,
+    đã phản hồi chưa / sau mấy ngày, đã đóng chưa, đã ghi vào Sheet chưa."""
+    return hotline.list_cases(status, q, since, until, reporter, limit)
+
+
 @mcp.tool(annotations={"readOnlyHint": False, "destructiveHint": False, "openWorldHint": True})
 def send_zalo_message(
     conversation: ConversationName,
@@ -1120,9 +1195,11 @@ def get_instructions(
 def get_unscanned_messages(
     limit: Annotated[int, Field(ge=1, le=200)] = 80,
 ) -> dict:
-    """Tin Zalo đã lưu nhưng CHƯA quét việc (cũ trước), kèm việc đang mở, quy tắc nhận diện việc, số email chờ lọc.
-    Quét xong lô thì gọi mark_messages_scanned(upto_id)."""
-    return tasks.unscanned_messages(limit)
+    """Tin Zalo đã lưu nhưng CHƯA quét việc (cũ trước), kèm việc đang mở, quy tắc nhận diện việc, số email chờ lọc,
+    và hotline (nhóm Hotline, quy tắc ghi ca, các ca đang mở). Quét xong lô thì gọi mark_messages_scanned(upto_id)."""
+    res = tasks.unscanned_messages(limit)
+    res["hotline"] = hotline.scan_context(res["messages"])
+    return res
 
 
 @mcp.tool(annotations={"readOnlyHint": False, "destructiveHint": False, "idempotentHint": True})
@@ -1240,6 +1317,24 @@ async def ingest_http(request: Request) -> JSONResponse:
     except ValueError as e:
         return JSONResponse({"error": "bad_request", "message": str(e)}, status_code=400)
     return JSONResponse(result)
+
+
+@mcp.custom_route("/hotline/sync", methods=["GET", "POST"])
+async def hotline_sync(request: Request) -> JSONResponse:
+    """Cho Apps Script (apps-script/Hotline.gs) ghi sổ ca Hotline vào Google Sheet.
+    GET ?limit=50 -> {columns, items: [{id, code, rev, stt, values}], remaining}: các ca mới / đã đổi chưa ghi.
+    POST {"done": [{"id", "rev", "stt"}]} -> báo đã ghi xong (stt = STT dòng trong Sheet)."""
+    try:
+        if request.method == "GET":
+            limit = int(request.query_params.get("limit") or 50)
+            return JSONResponse(await anyio.to_thread.run_sync(hotline.pending_sync, limit))
+        payload = await request.json()
+        done = payload.get("done") if isinstance(payload, dict) else None
+        if not isinstance(done, list):
+            raise ValueError("Body phải là JSON dạng {\"done\": [{\"id\", \"rev\", \"stt\"}]}")
+        return JSONResponse(await anyio.to_thread.run_sync(hotline.ack_sync, done))
+    except (ValueError, KeyError, TypeError) as e:
+        return JSONResponse({"error": "bad_request", "message": str(e)}, status_code=400)
 
 
 admin.register(mcp)

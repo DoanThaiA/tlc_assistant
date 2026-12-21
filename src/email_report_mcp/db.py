@@ -435,6 +435,9 @@ def init_db() -> None:
                CREATE INDEX IF NOT EXISTS idx_reports_thread ON reports(thread_id);"""
         )
         _fix_quoted_senders(conn)
+        from .hotline import SCHEMA as HOTLINE_SCHEMA  # sổ ca Hotline (hotline.py)
+
+        conn.executescript(HOTLINE_SCHEMA)
 
 
 def today() -> str:
