@@ -29,8 +29,9 @@ def note(title: str, text: str, tone: str = "primary", role: str | None = None) 
 
 
 # Kích thước ảnh: trình duyệt chừa sẵn chỗ để bấm mục lục cuộn đúng vị trí khi ảnh chưa tải
-_SIZES = {"overview": (1400, 1223), "employees": (1400, 695), "rules": (1400, 811), "pending": (1400, 550),
-          "reports": (1400, 877), "zalo": (1400, 932), "zalo-form": (1224, 1283), "replies": (1400, 1347)}
+_SIZES = {"home": (1400, 1398), "meetings": (1400, 1007), "cash": (1400, 1314), "customers": (1400, 1007), "chat": (1400, 1143), "overview": (1400, 1367), "employees": (1400, 865),
+          "rules": (1400, 863), "pending": (1400, 655), "reports": (1400, 1060), "zalo": (1400, 1060),
+          "zalo-form": (1400, 1577), "replies": (1400, 1394)}
 
 
 def img(name: str, caption: str, role: str | None = None) -> dict:
@@ -51,32 +52,35 @@ A = "admin"
 
 CHAPTERS: list[dict] = [
     {
-        "id": "gioi-thieu", "title": "Trợ lý TLC làm được gì?",
+        "id": "gioi-thieu", "title": "Trợ lý CEO làm được gì?",
         "blocks": [
             p("Trợ lý gom email công việc và tin nhắn công việc trong các nhóm Zalo về một nơi, sau đó tổng hợp và trả "
               "lời câu hỏi của bạn."),
             table(["Việc", "Cách trợ lý làm"],
-                  ["Theo dõi email", "Email gửi đến Gmail được tự động đưa vào hệ thống. Claude lọc: giữ email công "
+                  ["Theo dõi email", "Email gửi đến Gmail được tự động đưa vào hệ thống. Trợ lý lọc: giữ email công "
                    "việc (kèm tóm tắt, phân nhóm), loại quảng cáo, thư rác. Đọc được cả file đính kèm."],
-                  ["Theo dõi Zalo", "Claude đọc các nhóm được chỉ định qua Zalo Web và lưu lại thông tin công việc."],
-                  ["Trả lời, tổng hợp", "Bạn hỏi trên Claude, hoặc trên Zalo ở những hội thoại được phép trả lời."]),
+                  ["Theo dõi Zalo", "Đọc các nhóm được chỉ định, lưu tin công việc, tự ghi việc được giao và lỗi "
+                   "khách báo."],
+                  ["Trả lời, tổng hợp", "Bạn hỏi ngay trên trang web này, hoặc trên Zalo ở những hội thoại được phép "
+                   "trả lời. Câu trả lời có nêu nguồn."],
+                  ["Làm giúp", "Giao việc, nhắn Zalo, đặt lịch báo cáo, lọc email theo lời bạn. Bạn duyệt rồi trợ lý "
+                   "mới làm."]),
             p("Bạn làm việc với trợ lý ở 2 nơi:"),
             table(["Nơi", "Dùng để làm gì"],
-                  ["Trang web này", "Cấu hình và kiểm tra: nhân viên, quy tắc lọc, nhóm Zalo, xem dữ liệu, lịch sử "
-                   "trả lời."],
-                  ["Claude / Zalo", "Sử dụng hằng ngày: hỏi tin, tổng hợp báo cáo, thống kê."]),
-            note("Lưu ý quan trọng", "Trợ lý làm việc theo lượt, 15 phút một lần. Email mới, tin Zalo mới và câu hỏi "
-                 "trên Zalo được xử lý ở lượt kế tiếp, không phải ngay lập tức.", "warn"),
+                  ["Trang web này", "Xem Bàn điều hành, quyết định việc đang chờ, hỏi và ra lệnh cho trợ lý, cấu hình."],
+                  ["Zalo", "Hỏi nhanh khi đang di chuyển; nhận điểm tin, nhắc việc."]),
+            note("Bạn luôn là người quyết", "Trên trang web, mọi việc làm thay đổi dữ liệu hoặc gửi tin đều hiện thành thẻ "
+                 "chờ bạn bấm duyệt. Chưa duyệt thì chưa có gì được gửi đi."),
         ],
         "sections": [
             {"id": "truy-cap", "title": "Thông tin truy cập", "blocks": [{"kind": "info"}]},
             {"id": "lan-dau", "title": "Cấu hình lần đầu (5 bước)", "blocks": [
-                p("Phần kết nối Claude (MCP) đã được cài sẵn. Bạn chỉ cần làm các bước sau:"),
+                p("Phần máy chủ và khoá Claude do kỹ thuật cài sẵn. Bạn chỉ cần làm các bước sau:"),
                 ol("Đăng nhập và đổi mật khẩu ([[dang-nhap]], [[doi-mat-khau]]).",
                    "Nhập danh sách [Nhân viên](#/employees) phải nộp báo cáo ([[nhan-vien]]).",
                    "Xem lại [Quy tắc lọc](#/rules) email cho đúng nhu cầu công ty ([[quy-tac]]).",
                    "Khai báo [Nhóm Zalo](#/zalo): nhóm nào chỉ đọc, nơi nào trợ lý được trả lời ([[zalo]]).",
-                   "Mở máy chạy trợ lý, đăng nhập Zalo Web và kiểm tra tác vụ 15 phút đang bật ([[luon-chay]])."),
+                   "Mở máy có Chrome extension, đăng nhập Zalo Web ([[luon-chay]])."),
             ]},
         ],
     },
@@ -103,23 +107,78 @@ CHAPTERS: list[dict] = [
                    "Người dùng quên mật khẩu: nhờ quản trị viên (admin) đặt lại.",
                    "Quên mật khẩu admin: liên hệ người hỗ trợ kỹ thuật để đặt lại trên máy chủ."),
             ]},
-            {"id": "tong-quan", "title": "Tổng quan", "blocks": [
-                p("Trang đầu tiên, cho biết hôm nay hệ thống đang thế nào."),
-                img("overview", "Trang Tổng quan"),
-                ul("**4 ô số liệu**: email chờ duyệt, số người đã nộp báo cáo, email đã lưu, số câu trợ lý đã trả lời.",
+            {"id": "ban-dieu-hanh", "title": "Bàn điều hành", "blocks": [
+                p("Trang mở đầu tiên mỗi sáng: việc gì gấp, việc gì chờ bạn quyết, số liệu ra sao."),
+                img("home", "Bàn điều hành"),
+                ul("**Ô hỏi ở đầu trang**: gõ câu hỏi, hoặc bấm một câu gợi ý. **Nghe bản tin** đọc tóm tắt thành tiếng; **In** ra "
+                   "một trang giấy.",
+                   "**Cần biết ngay**: những thay đổi đáng chú ý trợ lý tìm thấy. Bấm vào để hỏi sâu hơn.",
+                   "**Lịch hôm nay**: các cuộc họp trong ngày. Bấm vào một cuộc để xem hồ sơ chuẩn bị.",
+                   "**Đang chờ quyết**: bấm **Đồng ý** hoặc **Không đồng ý**. Trợ lý soạn tin báo cho người liên quan và "
+                   "đóng việc, bạn xem lại rồi duyệt.",
+                   "**Số liệu kinh doanh**: bấm một ô số để xem biểu đồ theo ngày. **Phân tích giúp tôi** nhờ trợ lý giải "
+                   "thích vì sao tăng hay giảm.",
+                   "**Nhịp làm việc**: ai chưa nộp báo cáo, việc quá hạn, lịch báo cáo sắp gửi."),
+            ]},
+            {"id": "lich-hop", "title": "Lịch họp", "blocks": [
+                p("Lịch họp cả tuần của CEO. Trợ lý báo trùng giờ, chuẩn bị hồ sơ và nhắc trước giờ họp qua Zalo."),
+                img("meetings", "Trang Lịch họp"),
+                ul("**Thêm cuộc họp**: gõ việc cần họp, chọn ngày giờ. Trang gợi ý sẵn các giờ trống và báo ngay nếu trùng.",
+                   "Bấm vào một cuộc họp để xem **hồ sơ**: tình hình khách, việc cần chốt, việc người dự đang giữ.",
+                   "Họp xong bấm **Ghi biên bản**, dán ghi chú vào. **Lưu và tách thành việc** để trợ lý tạo việc cho từng người, "
+                   "bạn xem lại rồi duyệt."),
+                note("Chưa có", "Lịch này chưa nối Google Calendar và chưa tự báo cho người dự."),
+            ]},
+            {"id": "rui-ro", "title": "Rủi ro & dự báo", "blocks": [
+                img("cash", "Dòng tiền trong trang Rủi ro & dự báo"),
+                ul("**Rủi ro**: những việc sắp vỡ, xếp theo mức nặng, kèm con số và lý do.",
+                   "**Dòng tiền**: số dư từng ngày theo các khoản sắp thu, sắp chi. Bỏ dấu tích hoặc đổi ngày một khoản để **thử**; "
+                   "chưa bấm **Lưu vào kế hoạch** thì chưa có gì thay đổi.",
+                   "**Dự báo tháng**: tháng này có đạt mục tiêu không, còn thiếu bao nhiêu.",
+                   "**Tải việc**: ai đang nhiều việc, ai hay trễ. Dùng để hỏi thăm và chia lại việc, không phải để chấm điểm."),
+                p("Dòng tiền cần nhập **số dư hiện có**, **mức an toàn** và các khoản dự kiến. Có thể nhờ trợ lý đọc từ email kế toán "
+                  "rồi duyệt."),
+            ]},
+            {"id": "ket-noi", "title": "Kết nối dữ liệu", "blocks": [
+                p("Doanh thu, đơn hàng, công nợ, tiền thu lấy từ CRM và phần mềm kế toán. Hệ thống tự đồng bộ 15 phút một lần, chỉ đọc."),
+                ul("**Đồng bộ ngay**: lấy số mới nhất, không cần đợi.",
+                   "**Báo cáo lệch với phần mềm**: số nhân viên viết khác số trong CRM, kế toán. Lý do ghi kèm nếu tìm thấy chứng từ. Xem xong bấm **Đã xem**.",
+                   "**Số xưởng chờ duyệt**: sản lượng, tỷ lệ lỗi trong báo cáo mới. Số khác xa ngày thường được đánh dấu đỏ, bấm **Sửa số** nếu gõ nhầm.",
+                   "**Cơ hội bán hàng**: hợp đồng đang theo, ngày dự kiến chốt, cơ hội đã quá ngày."),
+                note("Bản demo", "CRM và kế toán trong bản demo là phần mềm mô phỏng. Bản thật chưa nối phần mềm nào thì trang này báo chưa nối."),
+            ]},
+            {"id": "khach-hang", "title": "Khách hàng", "blocks": [
+                p("Khách nào cần gọi trước: nợ quá hạn, vượt hạn mức, có khiếu nại, hoặc im lặng quá lâu."),
+                img("customers", "Trang Khách hàng"),
+                ul("Màu đỏ là **Cần xử lý**, vàng là **Cần để ý**, xanh là **Ổn**. Lý do ghi ngay bên cạnh.",
+                   "Ô **Tên hay gọi trong email, Zalo** giúp trợ lý gom đúng thư và tin nhắn về khách đó. Viết đúng chữ hoa.",
+                   "Bấm một khách để xem mọi trao đổi, việc đang mở, giao việc hoặc đặt lịch gặp."),
+            ]},
+            {"id": "so-ceo", "title": "Sổ CEO", "blocks": [
+                ul("**Quyết định**: ghi vì sao và mong đợi gì. Tới ngày nhìn lại, trợ lý nhắc bạn chấm kết quả.",
+                   "**Ghi chú**: ý tưởng, điều cần nhớ.",
+                   "**Dặn trợ lý**: điều trợ lý phải luôn làm theo, ví dụ “khoản chi trên 200 triệu phải kèm hai phương án”.",
+                   "Việc chờ quyết mà bạn duyệt qua trợ lý được tự ghi vào sổ."),
+                note("Ai xem được", "Mọi tài khoản đăng nhập trang web đều mở được Sổ CEO, Khách hàng và Dòng tiền. Chỉ cấp tài khoản "
+                     "cho người được phép xem.", "warn"),
+            ]},
+            {"id": "tinh-trang", "title": "Tình trạng dữ liệu", "blocks": [
+                p("Trang [Tình trạng dữ liệu](#/overview) cho biết dữ liệu có vào đều không."),
+                img("overview", "Trang Tình trạng dữ liệu"),
+                ul("**4 ô số liệu**: email chờ lọc, số người đã nộp báo cáo, email đã lưu, số câu trợ lý đã trả lời.",
                    "**Tình hình nộp báo cáo**: ai đã nộp, ai chưa. Đổi ngày ở ô lịch để xem ngày khác. Người gửi báo cáo "
                    "chưa có trong danh sách thì bấm **+ Thêm NV**.",
-                   "**Tình trạng hệ thống**: nên nhìn mỗi ngày (bảng dưới)."),
+                   "**Tình trạng hệ thống**: xem bảng dưới."),
                 table(["Dòng", "Khi chuyển vàng / đỏ thì làm gì"],
                       ["Lấy mail từ Gmail", "Vàng: hơn 24 giờ chưa nhận email mới. Đỏ: chưa nhận lần nào. Nếu Gmail vẫn "
                        "có thư mới, báo kỹ thuật kiểm tra Apps Script."],
-                      ["Lọc email (Claude)", "Vàng: còn email chờ lọc. Bình thường sẽ hết sau lượt kế tiếp; nếu để lâu, "
-                       "xem [[luon-chay]]."],
+                      ["Lọc email", "Vàng: còn email chờ lọc. Nhắn trợ lý “lọc email đang chờ”, hoặc duyệt tay ở "
+                       "[Email chờ lọc](#/pending)."],
                       ["Quét Zalo", "Vàng: hơn 2 giờ chưa ghi nhận lần quét. Có thể chỉ do không có tin mới; nếu nhóm "
                        "đang có tin mới, xem [[luon-chay]]."],
                       ["OCR file scan / ảnh", "Xám: tính năng đọc chữ trong ảnh đang tắt. Vàng: đang có file chờ đọc. "
                        "Đỏ: tạm dừng, báo kỹ thuật nếu kéo dài."]),
-                note("Không cần thao tác", "Khung “Kết nối Claude (MCP)” chỉ dùng khi cài đặt. Đường link có API key là "
+                note("Không cần thao tác", "Khung “Kết nối từ ngoài (MCP)” chỉ dùng khi cài đặt. Đường link có API key là "
                      "bí mật, không gửi cho người khác."),
             ]},
             {"id": "nhan-vien", "title": "Nhân viên", "blocks": [
@@ -136,7 +195,7 @@ CHAPTERS: list[dict] = [
                      "vào nhóm Báo cáo ngày."),
             ]},
             {"id": "quy-tac", "title": "Quy tắc lọc", "blocks": [
-                p("Đây là “lời dặn” để Claude biết email nào nên giữ, email nào nên loại. Viết bằng tiếng Việt bình "
+                p("Đây là “lời dặn” để trợ lý biết email nào nên giữ, email nào nên loại. Viết bằng tiếng Việt bình "
                   "thường."),
                 img("rules", "Trang Quy tắc lọc"),
                 ol("Sửa ô **Tiêu chí giữ / loại**. Ví dụ thêm dòng: “- Luôn giữ email từ @doitac.vn”.",
@@ -145,9 +204,10 @@ CHAPTERS: list[dict] = [
                 ul("Không đổi hoặc xoá mã **bao_cao_ngay**, vì mã này dùng để kiểm tra ai đã nộp báo cáo.",
                    "Muốn quay về ban đầu: bấm **Dùng quy tắc mặc định**, rồi bấm **Lưu quy tắc**."),
             ]},
-            {"id": "cho-duyet", "title": "Chờ duyệt", "blocks": [
-                p("Email mới nằm ở đây cho đến khi được lọc. Claude tự làm việc này; bạn chỉ vào khi muốn duyệt tay."),
-                img("pending", "Trang Chờ duyệt"),
+            {"id": "cho-duyet", "title": "Email chờ lọc", "blocks": [
+                p("Email mới nằm ở đây cho đến khi được lọc. Nhắn trợ lý “lọc email đang chờ” để làm một lượt, hoặc duyệt "
+                  "tay từng email."),
+                img("pending", "Trang Email chờ lọc"),
                 ul("**Giữ**: chọn nhóm rồi bấm **Giữ**. Chỉ email đã giữ mới được trợ lý dùng để trả lời.",
                    "**Loại**: email không liên quan. Nội dung bị xoá, không lấy lại được trên trang quản trị.",
                    "**Làm nhiều email một lúc**: tích chọn các dòng, rồi bấm **Giữ** hoặc **Loại bỏ** ở thanh phía "
@@ -191,7 +251,7 @@ CHAPTERS: list[dict] = [
                    "Đọc dòng tóm tắt cuối bảng để kiểm tra, rồi bấm **Thêm**."),
                 img("zalo-form", "Hộp thêm hội thoại Zalo"),
                 ul("Tài khoản Zalo của trợ lý phải là thành viên của nhóm.",
-                   "Muốn đổi: bấm **Sửa**. Thay đổi có hiệu lực ở lượt kế tiếp (tối đa khoảng 15 phút)."),
+                   "Muốn đổi: bấm **Sửa**. Thay đổi áp dụng cho tin tới sau đó."),
                 note("Cẩn thận", "Bấm **Xoá** sẽ xoá cả tin đã lưu và lịch sử trả lời của hội thoại đó. Nếu chỉ muốn "
                      "dừng, hãy chọn **Ngừng theo dõi**.", "danger"),
                 h("Quy tắc thu thập & trả lời (cuối trang)"),
@@ -226,7 +286,7 @@ CHAPTERS: list[dict] = [
                   "trước khi gửi; tin lỗi bấm **Gửi lại**. Máy chạy Chrome extension phải bật thì tin mới được gửi."),
             ]},
             {"id": "lich-tu-dong", "title": "Lịch tự động (báo cáo định kỳ)", "blocks": [
-                p("Trợ lý tự gửi báo cáo cho giám đốc theo giờ đã hẹn. Tới giờ, máy chủ gọi trợ lý (routine Claude), "
+                p("Trợ lý tự gửi báo cáo cho giám đốc theo giờ đã hẹn. Tới giờ, "
                   "trợ lý đọc email + Zalo + bảng việc, soạn báo cáo và gửi qua [Hàng đợi gửi](#/outbox)."),
                 table(["Lịch có sẵn (mặc định đang tắt)", "Giờ gợi ý", "Nội dung"],
                       ["Điểm tin buổi sáng", "07:45 T2–T6", "Tin từ 17h hôm trước: việc cần xử lý ngay, việc quá hạn / "
@@ -246,11 +306,10 @@ CHAPTERS: list[dict] = [
                    "Giám đốc nhắn trợ lý được: “lịch nào đang chạy”, “mỗi sáng 7h45 gửi anh điểm tin”, “tắt cảnh "
                    "báo”, “đổi tổng hợp sang 17h”.",
                    "Máy chủ dừng lâu thì lượt bị lỡ (quá 90 phút) được bỏ qua, không gửi báo cáo cũ.",
-                   "**Không có kết quả**: trợ lý không chạy trong 3 giờ — kiểm tra cấu hình routine."),
-                note("Cần người gọi routine", "Lịch tự động cần một bên gọi routine Claude: Chrome extension Zalo → Claude "
-                     "(Maria) bản 2.12 trở lên (dán token routine trong popup, bật Lịch tự động), hoặc máy chủ có "
-                     "ROUTINE_WEBHOOK_URL và ROUTINE_WEBHOOK_TOKEN. Ô \"Gọi routine\" trên trang Lịch tự động cho biết "
-                     "bên nào đang gọi; \"Chưa có\" thì lịch không chạy.", "warn", A),
+                   "**Không có kết quả**: trợ lý không chạy xong trong 3 giờ, báo kỹ thuật kiểm tra."),
+                note("Ai chạy lịch", "Ô **Người chạy lịch** cho biết lịch đang được chạy bởi **Trợ lý** trong máy chủ "
+                     "(ASSISTANT_AUTOMATION=1), bởi routine Claude bên ngoài (ROUTINE_WEBHOOK_URL) hay Chrome extension. "
+                     "“Chưa có” thì lịch không chạy.", "warn", A),
             ]},
             {"id": "tra-loi", "title": "Trợ lý trả lời (lịch sử)", "blocks": [
                 p("Xem lại trợ lý đã trả lời những gì trên Zalo."),
@@ -278,36 +337,58 @@ CHAPTERS: list[dict] = [
     {
         "id": "su-dung", "title": "Sử dụng trợ lý", "blocks": [],
         "sections": [
-            {"id": "luon-chay", "title": "Giữ cho trợ lý luôn chạy", "blocks": [
-                p("Trợ lý chạy bằng tác vụ định kỳ 15 phút trên Claude Desktop (mục Scheduled). Để tác vụ hoạt động:"),
+            {"id": "hoi-web", "title": "Hỏi trợ lý trên web", "blocks": [
+                p("Mở [Trợ lý AI](#/chat), hỏi bằng tiếng Việt như nói với thư ký. Bấm micro để nói thay vì gõ (trình duyệt "
+                  "Chrome, Edge)."),
+                img("chat", "Trang Trợ lý AI"),
+                table(["Bạn muốn", "Câu hỏi mẫu"],
+                      ["Điểm tin", "Hôm nay có gì cần chú ý?"],
+                      ["Hiểu nguyên nhân", "Vì sao doanh số miền Trung giảm?"],
+                      ["Việc chờ quyết", "Việc nào đang chờ tôi quyết định?"],
+                      ["Báo cáo ngày", "Hôm qua ai chưa nộp báo cáo?"],
+                      ["Tìm thông tin", "Tình hình hợp đồng Đại Phúc thế nào rồi?"],
+                      ["Con người", "Tuần này anh Dũng làm được gì?"],
+                      ["Lịch họp", "Lịch hôm nay của tôi có gì?"],
+                      ["Chuẩn bị họp", "Chuẩn bị cuộc họp với NPP Thành Công."],
+                      ["Dòng tiền", "Dòng tiền 4 tuần tới thế nào?"],
+                      ["Thử giả định", "Nếu giãn khoản Minh Phát 2 tuần thì sao?"],
+                      ["Mục tiêu tháng", "Tháng này có đạt mục tiêu doanh thu không?"],
+                      ["Khách hàng", "Khách nào lâu rồi chưa liên hệ?"],
+                      ["Rủi ro", "Rủi ro lớn nhất hiện nay là gì?"]),
+                ul("Nhãn tên người và ngày trong câu trả lời là **nguồn**. Bấm vào để đọc email hoặc tin Zalo gốc.",
+                   "Dòng nhỏ phía trên câu trả lời cho biết trợ lý đã tra cứu ở đâu.",
+                   "Bấm nút vuông để dừng giữa chừng. Hội thoại cũ nằm ở cột trái, đổi tên, ghim hoặc xoá được.",
+                   "Trợ lý chỉ biết email đã giữ và tin Zalo đã lưu. Chưa có dữ liệu thì trợ lý nói là không có.",
+                   "Với số liệu quan trọng, hãy mở nguồn kiểm tra lại trước khi quyết định."),
+                note("Chế độ mô phỏng", "Khi máy chủ chưa nối Claude, đầu trang hiện “Chế độ mô phỏng”. Lúc này trợ lý chỉ hiểu "
+                     "những kiểu câu phổ biến và tìm theo từ khoá.", "warn"),
+            ]},
+            {"id": "ra-lenh", "title": "Ra lệnh và duyệt", "blocks": [
+                p("Cũng trong ô chat, nhờ trợ lý làm giúp:"),
+                table(["Việc", "Câu lệnh mẫu"],
+                      ["Giao việc", "Giao Long gửi bảng công nợ miền Trung trước 17h ngày mai, nhắc trong nhóm Kinh doanh."],
+                      ["Đặt lịch họp", "Đặt họp với Mai lúc 15h ngày mai về chuỗi Nhà Xanh."],
+                      ["Ghi quyết định", "Ghi quyết định: giữ giá, không giảm theo đối thủ."],
+                      ["Nhắn Zalo", "Nhắn nhóm Kinh doanh: gửi kế hoạch tuần trước 10h sáng mai."],
+                      ["Đặt lịch báo cáo", "Mỗi sáng 7h gửi anh điểm tin công nợ."],
+                      ["Lọc email", "Lọc email đang chờ."],
+                      ["Soạn email", "Soạn email trả lời Huy về thu hồi SunEye."]),
+                ol("Trợ lý hiện thẻ ghi rõ sẽ làm gì, gửi cho ai.",
+                   "Đọc lại, sửa nội dung ngay trên thẻ nếu cần.",
+                   "Bấm **Duyệt** để làm, **Bỏ qua** để thôi. Có nhiều thẻ thì có nút duyệt tất cả."),
+                ul("Nhắn tiếp câu khác khi chưa duyệt thì thẻ cũ tự huỷ.",
+                   "Email trợ lý chỉ soạn, không tự gửi: bấm **Sao chép** rồi gửi từ Gmail."),
+            ]},
+            {"id": "luon-chay", "title": "Giữ cho phần Zalo luôn chạy", "blocks": [
+                p("Trang web, nhắc việc và lịch tự động chạy trên máy chủ, không cần mở máy nào. Riêng việc đọc và gửi tin "
+                  "Zalo cần một máy tính luôn bật:"),
                 table(["Kiểm tra", "Yêu cầu"],
                       ["Máy tính", "Đang bật, có mạng, không ở chế độ ngủ (Sleep)."],
-                      ["Claude Desktop", "Đang mở, đã đăng nhập; tác vụ định kỳ đang bật."],
-                      ["Chrome", "Đang mở, tiện ích Claude in Chrome đang kết nối."],
+                      ["Chrome", "Đang mở, extension Zalo của trợ lý đang bật."],
                       ["Zalo Web", "Đã đăng nhập chat.zalo.me bằng tài khoản của trợ lý. Zalo thường chỉ cho một phiên "
                        "web, nên đừng đăng nhập tài khoản này trên Zalo Web ở máy khác."]),
-                ul("Mỗi lượt: lọc email mới → đọc nhóm có tin mới → trả lời câu hỏi. Không có gì mới thì dừng ngay.",
-                   "Nên mở lịch sử tác vụ mỗi ngày: xem có lỗi, hoặc đang đứng chờ bạn bấm cho phép hay không.",
-                   "Muốn xử lý ngay, mở mục Scheduled và cho tác vụ chạy ngay.",
-                   "Nếu máy tắt lâu, khi mở lại trợ lý đọc tiếp từ tin đã đọc lần trước (tối đa khoảng 200 tin mỗi nhóm "
-                   "một lượt). Nhóm mới thêm chỉ được đọc từ tin trong ngày."),
-            ]},
-            {"id": "hoi-claude", "title": "Hỏi trên Claude", "blocks": [
-                p("Mở Claude (máy tính, điện thoại hoặc claude.ai) bằng tài khoản đã kết nối trợ lý, rồi hỏi bằng tiếng "
-                  "Việt như bình thường. Nếu Claude không lấy được dữ liệu, kiểm tra kết nối (connector) của trợ lý đang "
-                  "được bật trong cuộc chat."),
-                table(["Bạn muốn", "Câu hỏi mẫu"],
-                      ["Điểm tin", "Hôm nay có gì mới?  ·  Tuần này tình hình thế nào?"],
-                      ["Việc cần xử lý", "Có vướng mắc nào cần tôi giải quyết không?"],
-                      ["Báo cáo ngày", "Tổng hợp báo cáo hôm nay.  ·  Ai chưa nộp báo cáo?"],
-                      ["Thống kê", "Thống kê nộp báo cáo tuần này.  ·  Tháng này ai gửi email nhiều nhất?"],
-                      ["Tìm thông tin", "Tìm các trao đổi về hợp đồng ABC.  ·  Khách hàng X gần đây gửi gì?"],
-                      ["Zalo", "Nhóm Kỹ thuật hôm nay có vướng mắc gì?"],
-                      ["Xem file", "Tóm tắt file đính kèm trong email báo giá của khách X."]),
-                ul("Nói rõ khoảng thời gian, tên người hoặc tên nhóm để câu trả lời chính xác hơn.",
-                   "Hỏi thêm “Nguồn ở đâu?” để biết thông tin lấy từ email hay tin Zalo nào.",
-                   "Trợ lý chỉ biết email đã giữ và tin Zalo đã lưu. Chưa có dữ liệu thì không có câu trả lời.",
-                   "Với số liệu quan trọng, hãy mở nguồn gốc kiểm tra lại trước khi quyết định."),
+                ul("Máy tắt thì tin gửi đi nằm chờ ở [Hàng đợi gửi](#/outbox). Tin nhắc để quá lâu sẽ tự bỏ.",
+                   "Nên nhìn dòng **Quét Zalo** ở trang [Tình trạng dữ liệu](#/overview) mỗi ngày."),
             ]},
             {"id": "hoi-zalo", "title": "Hỏi trên Zalo", "blocks": [
                 ol("Nhắn vào hội thoại đã bật **Trợ lý được trả lời** (nhắn riêng với tài khoản trợ lý, hoặc nhóm trợ "
@@ -325,7 +406,7 @@ CHAPTERS: list[dict] = [
                    "File gửi trong Zalo: trợ lý không mở đọc nội dung file. Ảnh có thông tin công việc (bảng số, chứng "
                    "từ, phiếu) thì trợ lý đọc được."),
                 ul("Phần giới hạn chia sẻ nằm trong quy tắc để trợ lý làm theo. Thông tin thật nhạy cảm nên hỏi qua nhắn "
-                   "riêng hoặc trên Claude, và chỉ thêm người tin cậy vào nhóm trợ lý."),
+                   "riêng hoặc trên trang web, và chỉ thêm người tin cậy vào nhóm trợ lý."),
             ]},
             {"id": "giao-viec", "title": "Giao việc, nhờ nhắc, nhờ nhắn hộ", "blocks": [
                 p("Giám đốc nhắn riêng cho trợ lý (hoặc @ trợ lý trong nhóm trợ lý):"),
@@ -341,26 +422,13 @@ CHAPTERS: list[dict] = [
                    "không cần nhắn gì thêm.",
                    "Nhân viên nhắn “xong rồi” / “đã gửi” trong nhóm thì trợ lý đánh dấu xong."),
             ]},
-            {"id": "noi-claude", "title": "Cấu hình bằng cách nói với Claude", "blocks": [
-                p("Ngoài trang quản trị, bạn có thể gõ yêu cầu trực tiếp trong Claude:"),
-                table(["Việc", "Câu lệnh mẫu"],
-                      ["Theo dõi nhóm mới", "Theo dõi nhóm “Kinh doanh miền Nam”, chỉ đọc."],
-                      ["Cho phép trả lời", "Bật trả lời cho nhóm “Trợ lý CEO”, mọi thành viên được hỏi."],
-                      ["Ngừng theo dõi", "Ngừng theo dõi nhóm “Sự kiện 2025”."],
-                      ["Đổi cách lọc email", "Từ nay giữ mọi email từ @doitac.vn."],
-                      ["Đổi cách lưu / trả lời", "Lưu thêm mọi tin về công nợ khách hàng."],
-                      ["Sửa phân loại", "Chuyển email của An hôm nay sang nhóm Báo cáo ngày."]),
-                ul("Qua Zalo, chỉ giám đốc nhắn riêng mới được yêu cầu theo dõi / bỏ theo dõi nhóm hoặc đổi quy tắc. Cấp "
-                   "quyền trả lời chỉ làm trên Claude hoặc trang quản trị.",
-                   "Thêm nhân viên, xoá hẳn email và quản lý tài khoản chỉ làm trên trang quản trị."),
-            ]},
         ],
     },
     {
         "id": "su-co", "title": "Xử lý sự cố thường gặp",
         "blocks": [
             table(["Hiện tượng", "Cách kiểm tra"],
-                  ["Hỏi trên Zalo không thấy trả lời", "1) Máy, Claude, Chrome, Zalo Web còn chạy / đăng nhập "
+                  ["Hỏi trên Zalo không thấy trả lời", "1) Máy, Chrome, extension, Zalo Web còn chạy / đăng nhập "
                    "([[luon-chay]]). 2) Hội thoại đang ở chế độ Trợ lý được trả lời, tên gõ đúng. 3) Tên người hỏi có "
                    "trong “Ai được hỏi”. 4) Trong nhóm đã @ trợ lý. 5) Xem trang [Trợ lý trả lời](#/replies) có ghi lý do "
                    "bỏ qua không."],
@@ -368,30 +436,31 @@ CHAPTERS: list[dict] = [
                    "còn trong nhóm; nhóm không ở chế độ Ngừng theo dõi."],
                   ["Email mới không vào hệ thống", "Xem Tình trạng hệ thống và [Nhật ký nhập](#/imports). Thư nằm ở Spam, "
                    "Quảng cáo, Mạng xã hội mặc định không được lấy. Vẫn lỗi thì báo kỹ thuật."],
-                  ["Email chờ duyệt dồn lại", "Tác vụ 15 phút đang dừng hoặc lỗi. Có thể duyệt tay ở trang "
-                   "[Chờ duyệt](#/pending)."],
+                  ["Email chờ lọc dồn lại", "Nhắn trợ lý “lọc email đang chờ”, hoặc duyệt tay ở trang "
+                   "[Email chờ lọc](#/pending)."],
                   ["Email công việc bị loại nhầm", "Bổ sung Quy tắc lọc để lần sau giữ lại. Nội dung đã loại không còn "
                    "trên hệ thống, hãy xem lại trong Gmail và nhập tay nếu cần."],
                   ["Người đã gửi báo cáo vẫn bị ghi “Chưa nộp”", "Email trong danh sách Nhân viên đúng với email gửi; "
                    "email đã được giữ và thuộc nhóm Báo cáo ngày; ngày ghi trên tiêu đề đúng."],
                   ["File đính kèm chưa đọc được", "Xem trạng thái ở chi tiết email: đang chờ OCR thì đợi vài phút; định "
                    "dạng không hỗ trợ hoặc file quá lớn thì mở trong Gmail."],
-                  ["Claude báo hết lượt dùng", "Đợi hạn mức được làm mới hoặc liên hệ người quản lý gói Claude."],
+                  ["Trợ lý báo hết tiền, sai khoá", "Báo kỹ thuật kiểm tra tài khoản Claude Console và khoá trên máy chủ."],
+                  ["Trợ lý báo gọi quá nhanh, quá tải", "Đợi một phút rồi hỏi lại."],
                   ["Người dùng không đăng nhập được", "Nhờ quản trị viên kiểm tra tài khoản có bị khoá không, hoặc đặt "
                    "lại mật khẩu ở trang Tài khoản."],
                   ["Quên mật khẩu admin", "Liên hệ người hỗ trợ kỹ thuật để đặt lại."]),
         ],
         "sections": [
             {"id": "hang-ngay", "title": "Việc nên làm hằng ngày", "blocks": [
-                ol("Mở trang [Tổng quan](#/overview): nhìn Tình trạng hệ thống và ai chưa nộp báo cáo.",
-                   "Kiểm tra máy chạy trợ lý còn bật, Zalo Web còn đăng nhập.",
-                   "Hỏi Claude: “Hôm nay có gì mới, việc nào cần tôi xử lý?”"),
+                ol("Mở [Bàn điều hành](#/home): đọc **Cần biết ngay**, xử lý hết mục **Đang chờ quyết**.",
+                   "Hỏi trợ lý thêm về điểm chưa rõ.",
+                   "Kiểm tra máy có extension còn bật, Zalo Web còn đăng nhập."),
             ]},
             {"id": "bao-mat", "title": "Bảo mật", "blocks": [
                 ul("Không chia sẻ mật khẩu quản trị và đường link kết nối có API key. Nghi bị lộ thì báo kỹ thuật đổi "
                    "ngay.",
                    "Mỗi người một tài khoản riêng, không dùng chung. Khoá hoặc xoá tài khoản của người đã nghỉ việc.",
-                   "Khoá màn hình máy chạy trợ lý khi rời đi (máy vẫn phải bật).",
+                   "Khoá màn hình máy chạy Zalo Web khi rời đi (máy vẫn phải bật).",
                    "Nội dung email và Zalo được Claude xử lý. Khi bật OCR, file scan và ảnh được gửi đến dịch vụ "
                    "OCR.space.",
                    "Chỉ cho trả lời ở hội thoại thật cần thiết. Zalo có thể hạn chế tài khoản nhắn tự động quá nhiều.",

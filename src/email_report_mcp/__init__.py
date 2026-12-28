@@ -31,7 +31,17 @@ def main() -> None:
     sub.add_parser("schedules", help="Liệt kê lịch tự động (giờ chạy, lần tới, lần gần nhất)")
     rs = sub.add_parser("run-schedule", help="Chạy ngay một lịch tự động (gọi routine, gửi thật cho CEO)")
     rs.add_argument("schedule_id", type=int)
+    dm = sub.add_parser("demo", help="Chạy bản demo với công ty mẫu (CSDL riêng, Zalo mô phỏng, không đụng dữ liệu thật)")
+    dm.add_argument("--port", type=int, default=8765)
+    dm.add_argument("--reset", action="store_true", help="Nạp lại dữ liệu mẫu từ đầu")
+    dm.add_argument("--open", action="store_true", help="Mở trình duyệt khi chạy xong")
     args = parser.parse_args()
+
+    if args.cmd == "demo":
+        from .demo.launch import run
+
+        run(args.port, args.reset, args.open)
+        return
 
     if args.cmd == "gen-key":
         print(secrets.token_urlsafe(32))

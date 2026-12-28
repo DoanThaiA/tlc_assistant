@@ -1,33 +1,103 @@
-# Email Report MCP
+# Trợ lý CEO
 
-MCP server (FastMCP, transport **HTTP**) làm trợ lý thông tin cho CEO với **2 nhiệm vụ**:
+Trang web trợ lý AI cho giám đốc: đọc email báo cáo và các nhóm Zalo công việc, tóm tắt việc cần chú ý, trả lời câu hỏi có
+dẫn nguồn, giao việc, nhắn Zalo và gửi báo cáo định kỳ. Mọi việc có tác động ra ngoài đều chờ người dùng duyệt.
 
-**1. Theo dõi email báo cáo gửi đến**
-- **Lấy mail:** Google Apps Script trong tài khoản Gmail cứ vài phút đẩy mail mới sang `POST /ingest`.
-  Email vào trạng thái **chờ duyệt** (`pending`). Xem [Tự động lấy mail từ Gmail](#tự-động-lấy-mail-từ-gmail-apps-script).
-- **File đính kèm:** Apps Script gửi kèm nội dung file, server trích văn bản (PDF, Word, Excel, PowerPoint, CSV…) để
-  Claude đọc, tóm tắt và tìm kiếm như nội dung email. Xem [File đính kèm](#file-đính-kèm).
-- **Lọc:** mỗi lượt định kỳ Claude gọi `get_pending_emails` → giữ/loại theo **quy tắc lọc** → `review_emails`.
-  Email giữ lại (`kept`) có nhóm, tóm tắt, tag; email loại (`discarded`) bị xoá nội dung. Có thể duyệt tay trên trang quản trị.
+| Trang | Dùng để làm gì |
+|---|---|
+| **Bàn điều hành** | Việc gấp, việc chờ quyết (duyệt ngay tại chỗ), 5 chỉ số kinh doanh, tin quan trọng, ca Hotline, nghe hoặc in bản tin |
+| **Trợ lý AI** | Hỏi đáp chạy chữ dần, thấy từng bước tra cứu, có bảng, biểu đồ, nguồn bấm được, thẻ duyệt, nói bằng giọng |
+| **Lịch họp** | Lịch tuần, báo trùng giờ, gợi ý giờ trống, hồ sơ trước cuộc họp, biên bản tách thành việc, nhắc trước giờ |
+| **Rủi ro & dự báo** | Rủi ro chấm bằng số liệu, dòng tiền từng ngày và thử giả định, dự báo tháng, tải việc từng người |
+| **Khách hàng** | Mức cần quan tâm của từng khách kèm lý do, hồ sơ gom email, Zalo, việc, ca Hotline |
+| **Kết nối dữ liệu** | Đồng bộ CRM, kế toán (bản demo: mô phỏng), đối chiếu với số trong báo cáo, duyệt số xưởng, cơ hội bán hàng |
+| **Sổ CEO** | Quyết định (lý do, kỳ vọng, ngày nhìn lại), ghi chú, điều dặn trợ lý |
+| **Việc & nhắc việc**, **Lịch tự động** | Bảng việc, nhắc theo hạn, báo cáo định kỳ |
+| **Kho dữ liệu**, **Cài đặt** | Email, tin Zalo, lịch sử trả lời, hàng đợi gửi, quy tắc, nhân viên, tài khoản, hướng dẫn |
+| **Kịch bản demo**, **Cách hoạt động**, **Zalo mô phỏng** | Chỉ có ở bản demo |
 
-**2. Theo dõi các nhóm Zalo được giao** — Claude đọc nhóm qua Zalo Web (Claude in Chrome), lưu **thông tin công việc**.
+## Chạy bản demo
 
-**Tổng hợp, thống kê, trả lời** — trên Claude (Desktop / mobile / claude.ai) hoặc **trên Zalo**, nhưng trên Zalo
-**chỉ ở hội thoại bật trả lời** — nhắn riêng với CEO, hoặc **nhóm trợ lý** (vd "Trợ lý CEO TLC VIỆT NAM", mọi thành
-viên được hỏi) — **và chỉ khi có người hỏi / yêu cầu**. Các nhóm theo dõi khác chỉ đọc, không bao giờ nhắn; không chủ
-động nhắn.
+Bấm đúp `demo.cmd` (Windows), hoặc:
 
-Tất cả chạy bằng **một tác vụ định kỳ 15 phút** trên Claude Desktop (prompt `tro_ly_dinh_ky`): không có email chờ lọc
-và không có tin Zalo mới thì dừng ngay. Xem [Tác vụ định kỳ 15 phút](#tác-vụ-định-kỳ-15-phút).
-
-```
-Gmail ──(Apps Script)──► POST /ingest ──► [pending] ──(get_pending_emails → review_emails)──► [kept] / [discarded]
-Zalo Web: nhóm theo dõi ──(chỉ đọc)──► save_zalo_messages ──► [zalo_messages]
-Zalo Web: nhắn riêng CEO / nhóm trợ lý ──► claim_zalo_question ──► tra cứu ──► gửi trả lời ──► record_zalo_reply
-CEO (Claude / Zalo) ◄── get_briefing · search_reports · search_zalo · count_emails … ◄── [kept] + [zalo_messages]
+```bash
+uv run email-report-mcp demo --open
 ```
 
-## Cài đặt & chạy
+Mở http://127.0.0.1:8765. Lần đầu chương trình tạo một công ty mẫu: 15 nhân viên, 75 ngày email và số liệu, 7 hội thoại
+Zalo, 25 khách hàng và nhà cung cấp, việc, lịch họp, dòng tiền, ca Hotline, lịch báo cáo. Dữ liệu nằm riêng ở `data/demo.db`, không đụng dữ liệu thật; không cần đăng nhập và chỉ
+mở được từ chính máy này. Không có tin nào được gửi ra ngoài: Zalo trong bản demo là màn hình mô phỏng.
+
+- Trang **Kịch bản demo** có sẵn 13 cảnh, bấm là chạy. Trang **Cách hoạt động** có sơ đồ và câu trả lời cho những điều người xem hay hỏi.
+- Nạp lại dữ liệu mẫu theo ngày hôm nay: nút trên trang Kịch bản demo, hoặc `email-report-mcp demo --reset`.
+- Đổi cổng: `--port 9000`.
+
+## Nối Claude
+
+Chưa nối thì trợ lý chạy **chế độ mô phỏng**: tra cứu thật trên dữ liệu, nhưng chỉ hiểu các kiểu câu quen thuộc và câu trả lời
+ghép theo khuôn. Để hỏi tự do, nối Claude API trên máy chạy chương trình rồi khởi động lại:
+
+```bash
+ant auth login   # or set ANTHROPIC_API_KEY, ant CLI: https://platform.claude.com/docs/en/cli-sdks-libraries/cli/quickstart
+```
+
+`ant auth login` mở trình duyệt để đăng nhập **Claude Console** (tài khoản riêng, khác claude.ai). Máy chủ / Docker thì tạo khoá
+trong Console và đặt `ANTHROPIC_API_KEY` trong `.env`. Phí tính theo lượng dùng vào tài khoản Console.
+
+| Biến trong `.env` | Ý nghĩa |
+|---|---|
+| `LLM_PROVIDER` | `auto` (mặc định): có đăng nhập thì dùng Claude, không thì mô phỏng. `anthropic`, `offline`: ép một bên |
+| `LLM_MODEL` | Mặc định `claude-opus-5-6`. Mô hình này yêu cầu tổ chức lưu dữ liệu 30 ngày (không dùng được với zero data retention) |
+| `LLM_EFFORT` | Mức suy nghĩ: `low`, `medium` (mặc định), `high`, `xhigh`, `max` |
+| `ASSISTANT_AUTOMATION` | `1`: trợ lý trong máy chủ tự trả lời Zalo, chạy lịch, quét việc. Xem [Trợ lý tự làm việc](#trợ-lý-tự-làm-việc) |
+| `COMPANY_NAME` | Tên công ty hiện trên trang |
+| `HOLIDAYS` | Ngày nghỉ, cách nhau dấu phẩy: `MM-DD` (hằng năm) hoặc `YYYY-MM-DD`. Dùng khi tìm giờ trống, tính ngày làm việc, ai chưa nộp báo cáo |
+
+Khi bộ lọc an toàn từ chối một câu, API tự thử mô hình dự phòng (`fallbacks`, bật sẵn trong `assistant/claude.py`).
+
+## Trợ lý tự làm việc
+
+Đặt `ASSISTANT_AUTOMATION=1` thì máy chủ tự xử lý, không cần Claude Desktop hay routine bên ngoài:
+
+| Sự kiện | Trợ lý làm |
+|---|---|
+| `tin_zalo` | Trả lời câu hỏi trên Zalo ở hội thoại được phép. Extension gửi `POST /api/assistant/event` `{"text": "..."}` kèm API key |
+| `lich_dinh_ky` | Soạn và gửi báo cáo khi tới giờ [lịch tự động](#lịch-tự-động-báo-cáo-định-kỳ-gửi-ceo) |
+| `viec_tro_ly` | Làm việc CEO giao cho trợ lý |
+| `quet_viec` | Ghi việc, ca Hotline từ tin Zalo mới; lọc email chờ |
+
+Mặc định là `0`, và khi có `ROUTINE_WEBHOOK_URL` thì máy chủ vẫn gọi routine như trước, để hệ thống đang chạy không trả lời hai
+lần. Extension Zalo hiện có gọi routine của Anthropic; muốn chuyển hẳn sang máy chủ này thì phải trỏ extension về địa chỉ trên.
+
+## CRM và kế toán
+
+Bản demo có CRM và phần mềm kế toán mô phỏng (`demo/external.py`). Bản thật chưa nối phần mềm nào; khi đó phần này đứng yên và
+số liệu vẫn nhập như trước. Để nối: viết một lớp có `fetch(cursor)` trả về các bản ghi mô tả trong `sources/connectors.py`, rồi
+gọi `set_connectors([...])` lúc khởi động. Đồng bộ chỉ đọc, chạy 15 phút một lần, lỗi giữa chừng thì không ghi gì.
+
+## Cấu trúc mã nguồn
+
+```
+src/email_report_mcp/
+  server.py, config.py, clock.py     khởi động, xác thực, cấu hình, đồng hồ (test đặt giờ được)
+  assistant/   trợ lý AI
+    engine.py      một lượt hỏi đáp: gọi LLM, chạy công cụ, dừng chờ duyệt, phát sự kiện
+    toolbox.py     công cụ trợ lý dùng được; việc có tác động ra ngoài thì cần duyệt
+    claude.py      gọi Claude; offline.py: chế độ mô phỏng, cùng giao diện (provider.py)
+    automation.py  tự làm việc theo sự kiện; brief.py: nội dung Bàn điều hành
+  db/          email, nhân viên, tìm kiếm, thống kê      zalo/    hội thoại, tin, trả lời
+  tasks/       việc, nhắc việc, hàng đợi gửi             metrics.py  số liệu kinh doanh
+  ceo/         lịch họp, sổ CEO, khách hàng, dòng tiền, rủi ro và dự báo (chỉ dùng trên trang web, chưa mở qua MCP)
+  sources/     đồng bộ CRM, kế toán; đọc số trong báo cáo; đối chiếu
+  schedules.py, hotline.py, ocr.py, ingest.py, attachments.py
+  mcp_tools/   tool MCP cho Claude bên ngoài (/mcp)      webapi/  REST API của trang web
+  demo/        công ty mẫu, kịch bản, Zalo mô phỏng      guide/   trang Hướng dẫn sử dụng
+  web/         giao diện: index.html, css/, js/ (ES module, không cần build), js/views/ mỗi trang một file
+```
+
+Vòng gọi Claude viết trực tiếp trên Messages API, chạy trong máy chủ này, vì việc duyệt từng hành động và dữ liệu đều nằm ở đây.
+
+## Cài đặt & chạy bản thật
 
 Cần Python 3.11+ và [uv](https://docs.astral.sh/uv/).
 
@@ -53,7 +123,7 @@ uv run email-report-mcp import-employees employees.example.csv
 uv run email-report-mcp serve
 ```
 
-Endpoint MCP: `http://127.0.0.1:8000/mcp`. Trang quản trị: `http://127.0.0.1:8000/`. Kiểm tra sống: `GET /health`.
+Trang web: `http://127.0.0.1:8000/`. Endpoint MCP: `http://127.0.0.1:8000/mcp`. Kiểm tra sống: `GET /health`.
 
 Có hai cách gửi API key: header `Authorization: Bearer <key>` (hoặc `X-API-Key`), hoặc query `?key=<key>`.
 claude.ai không cho đặt header nên dùng cách thứ hai.
@@ -148,13 +218,13 @@ Sau đó gắn site vào nginx của host bằng [nginx/host-tlc.mcv.network.con
 
 Cập nhật code về sau: push lên GitHub, rồi trên VPS chạy `bash deploy.sh update` (git pull + build lại app, giữ dữ liệu).
 
-## Trang quản trị dữ liệu (giao diện web)
+## Trang web và REST API
 
 Cùng một server, cùng domain:
 
 | URL | Dùng cho |
 |---|---|
-| `https://<domain>/` | Giao diện quản trị: tổng quan, ai chưa nộp, xem/thêm/sửa/xoá báo cáo (kèm văn bản file đính kèm), **hội thoại Zalo (được trả lời / chỉ đọc)**, **lịch sử trả lời của trợ lý**, quản lý nhân viên, nhập CSV, nhật ký nhập |
+| `https://<domain>/` | Trang web: Bàn điều hành, Trợ lý AI, tình trạng dữ liệu, ai chưa nộp, xem/thêm/sửa/xoá báo cáo (kèm văn bản file đính kèm), **hội thoại Zalo (được trả lời / chỉ đọc)**, **lịch sử trả lời của trợ lý**, quản lý nhân viên, nhập CSV, nhật ký nhập |
 | `https://<domain>/mcp` | MCP cho Claude (cần API key) |
 | `https://<domain>/api/*` | REST API của giao diện |
 | `https://<domain>/ingest` | Apps Script đẩy mail |
@@ -188,6 +258,11 @@ Sai mật khẩu 10 lần trong 10 phút thì tên đăng nhập đó bị khoá
 | `POST /api/account/password` `{current_password, new_password}` | Tự đổi mật khẩu |
 | `GET/POST /api/users` · `PUT/DELETE /api/users/{id}` `{username, name, password, active}` | Tài khoản người dùng (admin) |
 | `GET /api/guide` · `GET /api/guide/edit` · `PUT /api/guide` `{version, chapters}` · `DELETE /api/guide` · `POST /api/guide/preview` · `POST /api/guide/images` `{data}` · `PUT /api/guide/info` | Hướng dẫn sử dụng: xem (mọi tài khoản), sửa / khôi phục mặc định / tải ảnh / thông tin truy cập (admin) |
+| `GET /api/dashboard` · `GET /api/metrics/series?code=&days=` | Nội dung Bàn điều hành, số liệu theo ngày |
+| `POST /api/assistant/ask` `{text, thread_id}` · `GET /api/assistant/threads/{id}/stream` (SSE) | Hỏi trợ lý, nhận câu trả lời chạy dần |
+| `POST /api/assistant/threads/{id}/decide` `{item_id, approve, edits}` · `POST …/stop` | Duyệt / bỏ qua một hành động, dừng lượt đang chạy |
+| `GET /api/assistant/threads` · `GET/PUT/DELETE /api/assistant/threads/{id}` | Danh sách, xem, đổi tên / ghim, xoá hội thoại (riêng từng tài khoản) |
+| `POST /api/assistant/event` `{text}` | Extension báo có tin Zalo (API key, cần `ASSISTANT_AUTOMATION=1`) |
 | `GET /api/overview` · `GET /api/submissions?date=` · `GET /api/stats?date_from=&date_to=` · `GET /api/imports` | Tổng quan, ai đã/chưa nộp, thống kê, nhật ký nhập |
 | `GET /api/reports?q=&date_from=&date_to=&employee=&source=&limit=&offset=` | Danh sách báo cáo (lọc, tìm không dấu, phân trang) |
 | `POST /api/reports` · `GET/PUT/DELETE /api/reports/{id}` · `POST /api/reports/delete` `{ids}` | Thêm / xem / sửa / xoá / xoá hàng loạt |
@@ -219,11 +294,10 @@ trả lời gì (nguyên văn), sau bao lâu, dựa trên email / tin Zalo nào,
 đã trả lời, bỏ qua, thời gian phản hồi trung vị), biểu đồ theo ngày (bấm cột để lọc ngày đó), thống kê theo hội thoại
 và người hỏi, tìm không dấu trong câu hỏi / câu trả lời. Câu "Dở dang" = trợ lý đã nhận quá 30 phút mà chưa ghi kết quả.
 
-Kiểm thử: `uv run python tests/admin_test.py`, `uv run python tests/users_test.py`,
-`uv run python tests/attachments_test.py`,
-`uv run python tests/zalo_admin_test.py`.
 
-## Kết nối Claude
+## Kết nối từ Claude Desktop, claude.ai (không bắt buộc)
+
+Dùng trang web thì bỏ qua mục này. MCP vẫn giữ cho ai muốn hỏi dữ liệu ngay trong ứng dụng Claude.
 
 **claude.ai (tự đồng bộ sang Claude Desktop và mobile):** vào Settings → Connectors → *Add custom connector*.
 
@@ -362,13 +436,15 @@ Authorization: Bearer <API_KEY>
 `{name, text}` (văn bản tự trích) / `{name, skipped: "too_large"}`. Gửi lại email đã có (cùng `message_id`) kèm nội
 dung file thì server bổ sung văn bản file (`attachments_updated` trong kết quả).
 
-## Tác vụ định kỳ 15 phút
+## Tác vụ định kỳ 15 phút (cách cũ, qua Claude Desktop)
+
+Cách mới không cần tác vụ này: xem [Trợ lý tự làm việc](#trợ-lý-tự-làm-việc).
 
 Chuẩn bị (một lần):
 
 1. Claude Desktop có connector này + tiện ích **Claude in Chrome**; Chrome đã đăng nhập `chat.zalo.me`.
    Máy phải bật, Chrome mở, Zalo Web còn đăng nhập.
-2. Khai báo hội thoại trên trang quản trị, tab **Nhóm Zalo** (xem [Trang quản trị](#trang-quản-trị-dữ-liệu-giao-diện-web)).
+2. Khai báo hội thoại trên trang quản trị, tab **Nhóm Zalo** (xem [Trang quản trị](#trang-web-và-rest-api)).
    Hoặc nói với Claude (trong Claude Desktop), vd:
    *"Theo dõi nhóm 'Ban Lãnh Đạo Họp Tuần - Tháng' (chỉ đọc). Nhóm 'Trợ lý CEO TLC VIỆT NAM' là nhóm trợ lý: kind
    group, bật trả lời, mọi thành viên được hỏi."* → Claude gọi `upsert_zalo_conversation`. Muốn chỉ trả lời CEO
@@ -713,16 +789,12 @@ truyền `report_date` trực tiếp.
 ## Khác
 
 ```bash
-uv run python tests/smoke_test.py
+uv run python tests/run_all.py
 ```
 
-Lệnh trên chạy kiểm thử đầu-cuối: dựng server HTTP thật trên CSDL tạm và gọi toàn bộ tool. Các kiểm thử khác:
-`tests/flow_test.py` (lọc + hỏi đáp email), `tests/zalo_test.py` (Zalo: thu thập, trả lời, điểm tin), `tests/admin_test.py`,
-`tests/attachments_test.py` (đọc file đính kèm + trang lịch sử trả lời), `tests/forward_test.py` (thư chuyển tiếp, thư đính kèm .eml/.msg, .doc/RTF/zip...), `tests/zalo_admin_test.py` (cấu hình hội
-thoại Zalo trên trang quản trị), `tests/ocr_test.py` (OCR với server OCR.space giả, không tốn lượt),
-`tests/zalo_images_test.py` (ảnh Zalo: tải ảnh, chặn tên miền lạ, OCR, Claude tự đọc), `tests/tasks_test.py`
-(công việc & nhắc việc: CEO ra lệnh nhắn hộ, hàng đợi gửi, nhắc theo giờ giả lập, quá hạn, giờ yên lặng),
-`tests/schedules_test.py` (lịch tự động: tới giờ gọi routine giả, quyền gửi, thử lại, đóng lượt treo, extension lấy lượt).
+Chạy mọi bài test song song, khoảng nửa phút; thêm từ khoá để chạy riêng, vd `tests/run_all.py tasks zalo`. Test dựng máy chủ
+thật trên CSDL tạm, dịch vụ ngoài (Claude, OCR.space, routine) đều dùng máy chủ giả nên không tốn lượt. `assistant_test.py` lo
+phần trợ lý, `regressions_test.py` giữ các lỗi đã sửa không quay lại.
 
 Muốn nạp dữ liệu cũ từ file JSON (mảng object cùng cấu trúc với body của `/ingest`):
 
@@ -733,7 +805,6 @@ uv run email-report-mcp import-json du_lieu.json
 ## Hướng nâng cấp
 
 - OAuth thay cho API key trên URL.
-- Trích xuất có cấu trúc: việc đã làm, kế hoạch, vướng mắc, số liệu KPI.
 - Tìm kiếm ngữ nghĩa bằng embedding.
 - Chuyển CSDL sang PostgreSQL khi có nhiều người dùng.
 - Phân quyền xem theo phòng ban.

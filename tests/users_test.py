@@ -20,7 +20,7 @@ from PIL import Image
 
 sys.stdout.reconfigure(encoding="utf-8")  # type: ignore[union-attr]
 
-PORT = 8771
+PORT = 8782
 KEY = "test-key-users"
 PW = "mat-khau-ban-dau"
 BASE = f"http://127.0.0.1:{PORT}"
@@ -95,8 +95,8 @@ def run(env: dict) -> None:
     user = client("AN.NGUYEN", "mật-khẩu-1")
     me = user.get("/api/me").json()
     check(me["role"] == "user" and me["name"] == "Nguyễn Văn An", "/api/me của user")
-    src = (Path(__file__).parents[1] / "src/email_report_mcp/admin.py").read_text(encoding="utf-8")
-    routes = re.findall(r'route\("(/api/[^"]+)", methods=\["(\w+)"\]\)', src)
+    src = "".join(p.read_text(encoding="utf-8") for p in (Path(__file__).parents[1] / "src/email_report_mcp/webapi").glob("*.py"))
+    routes = [(path, method) for method, path in re.findall(r'\("([A-Z]+)", "(/api/[^"]+)", [\w.]+\)', src)]
     check(len(routes) > 35, f"tìm thấy {len(routes)} route")
     anon = client()
     for path, method in routes:
@@ -105,7 +105,7 @@ def run(env: dict) -> None:
         url = path.replace("{id:int}", "999999")
         kw = {} if method in ("GET", "DELETE") else {"json": {}}
         want = path.startswith("/api/users") or (path.startswith("/api/guide") and (
-            method != "GET" or path == "/api/guide/edit"))
+            method != "GET" or path == "/api/guide/edit")) or path in ("/api/assistant/event", "/api/demo/reset")
         r = user.request(method, url, **kw)
         if (r.status_code == 403) != want or r.status_code in (401, 500):
             raise AssertionError(f"user gọi {method} {path} -> {r.status_code}")

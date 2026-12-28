@@ -2,7 +2,7 @@
 
     ## Tiêu đề nhỏ              1. danh sách có số          - danh sách chấm
     | Cột 1 | Cột 2 |           (bảng: dòng đầu là tiêu đề cột; dấu | trong ô viết là \\|)
-    !xanh Tiêu đề: nội dung     (khung ghi chú; !xanh / !vàng / !đỏ)
+    !xanh Tiêu đề: nội dung     (khung ghi chú; !xanh / !vàng / !đỏ; !vàng[admin] = chỉ admin thấy)
     ![chú thích](anh.webp)      {{thong-tin}} = bảng Thông tin truy cập
 Dòng khác là đoạn văn, mỗi dòng một đoạn.
 """
@@ -17,7 +17,7 @@ _TONES = {"xanh": "primary", "vàng": "warn", "đỏ": "danger"}
 _TONE_NAMES = {v: k for k, v in _TONES.items()}
 _INFO = "{{thong-tin}}"
 _IMG = re.compile(r"!\[(.*)\]\(([a-z0-9-]+\.webp)\)")
-_NOTE = re.compile(r"!(xanh|vàng|đỏ)\s+(?:([^:]{1,80}):\s*)?(.*)")
+_NOTE = re.compile(r"!(xanh|vàng|đỏ)(\[admin\])?\s+(?:([^:]{1,80}):\s*)?(.*)")
 _OL, _UL = re.compile(r"\d{1,3}[.)]\s+(.+)"), re.compile(r"[-•*]\s+(.+)")
 _RULE = re.compile(r"\|[\s:|-]+\|?")
 
@@ -48,7 +48,8 @@ def parse(text: str, size: Callable[[str], tuple[int, int] | None]) -> list[dict
             else:
                 blocks.append({"kind": "p", "text": f"(Không tìm thấy ảnh {m[2]})"})
         elif m := _NOTE.fullmatch(line):
-            blocks.append({"kind": "note", "title": (m[2] or "").strip(), "text": m[3], "tone": _TONES[m[1]]})
+            blocks.append({"kind": "note", "title": (m[3] or "").strip(), "text": m[4], "tone": _TONES[m[1]],
+                           **({"role": "admin"} if m[2] else {})})
         elif line.startswith("|"):
             kind = "table"
             if prev != kind:
@@ -86,7 +87,8 @@ def to_text(blocks: list[dict]) -> str:
         elif k == "table":
             out.append("\n".join([row(b["head"]), *map(row, b["rows"])]))
         elif k == "note":
-            out.append(f"!{_TONE_NAMES[b['tone']]} {b['title']}: {b['text']}")
+            only = "[admin]" if b.get("role") == "admin" else ""
+            out.append(f"!{_TONE_NAMES[b['tone']]}{only} {b['title']}: {b['text']}")
         elif k == "img":
             out.append(f"![{b['caption']}]({b['name']})")
         elif k == "info":

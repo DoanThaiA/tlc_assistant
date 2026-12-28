@@ -12,6 +12,7 @@ from bs4 import BeautifulSoup
 
 from . import attachments as att_mod
 from . import db
+from . import clock
 from .config import settings
 
 # ---------------------------------------------------------------------------
@@ -151,7 +152,7 @@ def date_from_subject(subject: str, sent: date) -> date | None:
 def parse_sent_at(value: str | None) -> datetime:
     """Nhận ISO 8601 hoặc định dạng RFC 2822 (header Date của email)."""
     if not value:
-        return datetime.now(settings.timezone)
+        return clock.now()
     v = value.strip()
     try:
         dt = datetime.fromisoformat(v.replace("Z", "+00:00"))

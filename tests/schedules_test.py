@@ -20,7 +20,7 @@ from zoneinfo import ZoneInfo
 
 sys.stdout.reconfigure(encoding="utf-8")  # type: ignore[union-attr]
 
-PORT = 8774
+PORT = 8783
 KEY = "schedules-key"
 BASE = f"http://127.0.0.1:{PORT}"
 TZ = ZoneInfo("Asia/Ho_Chi_Minh")

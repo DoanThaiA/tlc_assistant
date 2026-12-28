@@ -28,7 +28,8 @@ from datetime import datetime, timedelta, timezone
 from typing import Any
 
 MAX_FILE_BYTES = 15 * 1024 * 1024        # file lớn hơn: không đọc
-MAX_UNZIPPED_BYTES = 200 * 1024 * 1024   # chống "zip bomb" với docx/xlsx/pptx/zip
+MAX_UNZIPPED_BYTES = 100 * 1024 * 1024   # chống "zip bomb" với docx/xlsx/pptx/zip
+MAX_ZIP_RATIO = 100                      # phần giải nén > 5 MB mà nén hơn 100 lần = bất thường
 MAX_TEXT_CHARS = 60_000                  # văn bản lưu tối đa mỗi file
 MAX_PDF_PAGES = 300
 MAX_SHEET_ROWS = 5_000
@@ -82,9 +83,10 @@ def _check_zip(data: bytes) -> None:
     try:
         with zipfile.ZipFile(io.BytesIO(data)) as z:
             total = sum(i.file_size for i in z.infolist())
+            packed = sum(i.compress_size for i in z.infolist())
     except zipfile.BadZipFile as e:
         raise ValueError("file hỏng hoặc không đúng định dạng") from e
-    if total > MAX_UNZIPPED_BYTES:
+    if total > MAX_UNZIPPED_BYTES or (total > 5 * 1024 * 1024 and total > MAX_ZIP_RATIO * max(1, packed)):
         raise ValueError("file giải nén quá lớn")
 
 

@@ -5,12 +5,15 @@ from __future__ import annotations
 import json
 import os
 from dataclasses import dataclass, field
+from datetime import date
 from pathlib import Path
 from zoneinfo import ZoneInfo
 
 from dotenv import load_dotenv
 
 load_dotenv()
+if not os.environ.get("ANTHROPIC_API_KEY", "x").strip():   # dòng để trống trong .env không được che phiên "ant auth login"
+    del os.environ["ANTHROPIC_API_KEY"]
 
 
 def _list(name: str, default: str = "") -> list[str]:
@@ -46,6 +49,8 @@ class Settings:
     work_days: list[int] = field(
         default_factory=lambda: [int(x) for x in _list("WORK_DAYS", "1,2,3,4,5")]
     )
+    # Ngày nghỉ lễ: "MM-DD" (lặp hằng năm) hoặc "YYYY-MM-DD". Để trống = chỉ tính theo WORK_DAYS
+    holidays: list[str] = field(default_factory=lambda: _list("HOLIDAYS"))
 
     # --- OCR file đính kèm (PDF scan, ảnh) bằng OCR.space; để trống key = tắt OCR ---
     ocr_api_key: str = os.getenv("OCR_SPACE_API_KEY", "").strip()
@@ -76,6 +81,22 @@ class Settings:
     routine_webhook_token: str = os.getenv("ROUTINE_WEBHOOK_TOKEN", "").strip()
     routine_webhook_headers: dict = field(
         default_factory=lambda: json.loads(os.getenv("ROUTINE_WEBHOOK_HEADERS", "") or "{}"))
+
+    # --- Trợ lý AI trên trang web: máy chủ tự gọi LLM, không cần Claude Desktop ---
+    # auto = có khoá Anthropic (ANTHROPIC_API_KEY hoặc `ant auth login`) thì dùng Claude, không thì mô phỏng
+    llm_provider: str = os.getenv("LLM_PROVIDER", "auto").strip().lower()   # auto | anthropic | offline
+    llm_model: str = os.getenv("LLM_MODEL", "").strip() or "claude-opus-5-6"
+    llm_effort: str = os.getenv("LLM_EFFORT", "medium").strip().lower()      # low | medium | high | xhigh | max
+    # 1 = Trợ lý AI trong máy chủ tự làm lịch tự động, quét việc, việc giao cho trợ lý (tốn lượt gọi LLM).
+    # Có ROUTINE_WEBHOOK_URL thì routine bên ngoài làm, mục này không dùng.
+    assistant_automation: bool = os.getenv("ASSISTANT_AUTOMATION", "0").strip().lower() in ("1", "true", "yes", "on")
+    company: str = os.getenv("COMPANY_NAME", "").strip() or "TLC"
+    # Chế độ demo (lệnh `email-report-mcp demo`): CSDL riêng với công ty mẫu, Zalo mô phỏng
+    demo: bool = False
+
+
+    def is_work_day(self, d: date) -> bool:
+        return d.isoweekday() in self.work_days and not {f"{d:%m-%d}", d.isoformat()} & set(self.holidays)
 
 
 settings = Settings()

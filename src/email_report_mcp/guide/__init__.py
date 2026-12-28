@@ -71,7 +71,8 @@ def _render(chapters: list[dict], role: str, with_text: bool = False) -> list[di
     for part in chapters:
         if part.get("role", role) != role:
             continue
-        item = {"id": part["id"], "title": part["title"], "blocks": markup.parse(part["text"], _size)}
+        blocks = [b for b in markup.parse(part["text"], _size) if b.get("role", role) == role]
+        item = {"id": part["id"], "title": part["title"], "blocks": blocks}
         if with_text:
             item |= {"text": part["text"], "role": part.get("role")}
         if "sections" in part:

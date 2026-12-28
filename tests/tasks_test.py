@@ -20,7 +20,7 @@ from zoneinfo import ZoneInfo
 
 sys.stdout.reconfigure(encoding="utf-8")  # type: ignore[union-attr]
 
-PORT = 8773
+PORT = 8784
 KEY = "tasks-key"
 BASE = f"http://127.0.0.1:{PORT}"
 TZ = ZoneInfo("Asia/Ho_Chi_Minh")
@@ -166,8 +166,8 @@ async def run() -> None:
         cl = api("POST", "/api/outbox/claim", {"limit": 10, "worker": "ext-test"})
         kinds = [x["kind"] for x in cl["items"]]
         check(cl["count"] == 3 and kinds[:2] == ["reply", "reply"] and kinds[2] == "relay"
-              and cl["items"][2]["mentions"] == ["Dũng TLC", "Trần Thị Hướng"],
-              "extension nhận 3 tin (trả lời trước, nhắn hộ sau) kèm danh sách @")
+              and cl["items"][2]["mentions"] == [] and "@" not in cl["items"][2]["text"],
+              "extension nhận 3 tin (trả lời trước, nhắn hộ sau)")
         check(api("POST", "/api/outbox/claim", {"limit": 10})["count"] == 0, "tin đang gửi bị khoá, không lấy trùng")
         for it in cl["items"]:
             api("POST", f"/api/outbox/{it['id']}/result", {"status": "sent"})
@@ -258,9 +258,9 @@ async def run() -> None:
               and "Hoà Phát" in digest["text"], "điểm việc vào chat riêng CEO")
         rem = by_kind["reminder"]
         check(len(rem) == 2 and all(x["conversation"] == "Ban Lãnh Đạo Họp Tuần - Tháng" for x in rem)
-              and "@Dũng TLC @Trần Thị Hướng" in rem[0]["text"] and "Trợ lý nhắc lịch" in rem[0]["text"]
-              and "@Dũng TLC" in rem[1]["text"] and "Hoà Phát" in rem[1]["text"],
-              "nhắc trong nhóm nơi giao việc, @ đúng tên Zalo")
+              and "Dũng TLC, Trần Thị Hướng:" in rem[0]["text"] and "Trợ lý nhắc lịch" in rem[0]["text"]
+              and "@" not in rem[0]["text"] + rem[1]["text"] and "Dũng TLC:" in rem[1]["text"] and "Hoà Phát" in rem[1]["text"],
+              "nhắc trong nhóm nơi giao việc, ghi đúng tên Zalo (không gắn thẻ @)")
         for it in items:
             tasks.mark_outbox(it["id"], "sent")
         r = tasks.tick(at_d(15, 0))
@@ -376,7 +376,8 @@ async def run() -> None:
         check("scan" not in r, "không có tin mới -> không gọi routine")
 
         job = (await call(c, "save_tasks", items=[{"type": "tro_ly_lam", "title": "Tổng hợp doanh số tuần gửi anh",
-                                                    "source": "ceo", "due_at": iso(at_d(11, 0, days=3)),
+                                                    "source_zalo_id": un["messages"][0]["id"],
+                                                    "due_at": iso(at_d(11, 0, days=3)),
                                                     "remind_in": "Doãn Quốc Thái"}]))["created"][0]
         hook.fail_next = 1
         r = tasks.tick(at_d(11, 0, days=3))

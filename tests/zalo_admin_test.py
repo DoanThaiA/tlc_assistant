@@ -21,7 +21,7 @@ from fastmcp.client.transports import StreamableHttpTransport
 
 sys.stdout.reconfigure(encoding="utf-8")  # type: ignore[union-attr]
 
-PORT = 8773
+PORT = 8785
 KEY = "zalo-admin-key"
 BASE = f"http://127.0.0.1:{PORT}"
 H = {"Authorization": f"Bearer {KEY}"}
@@ -129,7 +129,8 @@ async def run() -> None:
     check(req("PUT", "/api/zalo/rules", {"rules": " "}).status_code == 400, "quy tắc rỗng -> 400")
     async with Client(StreamableHttpTransport(f"{BASE}/mcp?key={KEY}")) as c:
         check((await call(c, "start_cycle"))["rules"] == "- Chỉ lưu tin về dự án", "trợ lý đọc quy tắc mới")
-    check("viewZalo" in httpx.get(f"{BASE}/assets/app.js").text and "Nhóm Zalo" in httpx.get(f"{BASE}/").text,
+    js = httpx.get(f"{BASE}/assets/js/app.js").text
+    check("viewZalo" in js and "Nhóm Zalo" in js,
           "giao diện có tab Nhóm Zalo")
 
 

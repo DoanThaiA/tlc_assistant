@@ -129,8 +129,8 @@ async def run() -> None:
     rep = ok("GET", "/api/replies")["replies"][0]
     check(ok("GET", f"/api/replies/{rep['id']}")["source_zalo"][0].get("missing"), "lịch sử trả lời báo nguồn đã xoá")
 
-    html, js = httpx.get(f"{BASE}/").text, httpx.get(f"{BASE}/assets/app.js").text
-    check("Tin đã thu thập" in html and "viewMessages" in js, "giao diện có mục Tin đã thu thập")
+    js = httpx.get(f"{BASE}/assets/js/app.js").text
+    check("Tin Zalo" in js and "viewMessages" in js, "giao diện có mục Tin Zalo")
 
 
 def main() -> None:

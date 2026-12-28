@@ -242,8 +242,8 @@ async def replies() -> None:
     r = httpx.get(f"{BASE}/api/replies/99999", headers={"Authorization": f"Bearer {KEY}"})
     check(r.status_code == 404, "không có câu hỏi -> 404")
     check(httpx.get(f"{BASE}/api/replies").status_code == 401, "chưa đăng nhập -> 401")
-    js = httpx.get(f"{BASE}/assets/app.js").text
-    check("viewReplies" in js and "Trợ lý trả lời" in httpx.get(f"{BASE}/").text, "giao diện có tab Trợ lý trả lời")
+    js = httpx.get(f"{BASE}/assets/js/app.js").text
+    check("viewReplies" in js and "Trợ lý trả lời" in js, "giao diện có tab Trợ lý trả lời")
 
 
 def main() -> None:

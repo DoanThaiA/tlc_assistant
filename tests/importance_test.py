@@ -90,6 +90,7 @@ def main() -> None:
 
     print("Zalo: chấm tin extension lưu nguyên văn")
     zalo.upsert_conversation("Ban Lãnh Đạo", kind="group", watch=True)
+    tasks.unscanned_messages()  # đặt mốc quét lần đầu: chỉ tin lưu SAU đó mới tính là chưa quét
     sv = zalo.save_messages("Ban Lãnh Đạo", [
         {"sender": "Lê Hùng Trình", "sent_at": ago(20), "text": "Dòng ốp Eyecare lỗi nhiều, 22w chưa thể ra thị trường"},
         {"sender": "Hoàng Dũng", "sent_at": ago(2), "text": "ok anh"},

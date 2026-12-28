@@ -21,7 +21,7 @@ from fastmcp.client.transports import StreamableHttpTransport
 
 sys.stdout.reconfigure(encoding="utf-8")  # type: ignore[union-attr]
 
-PORT = 8765
+PORT = 8790
 KEY = "test-key-123"
 BASE = f"http://127.0.0.1:{PORT}"
 

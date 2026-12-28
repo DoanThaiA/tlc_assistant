@@ -15,6 +15,7 @@ from datetime import date, datetime
 from typing import Any
 
 from . import db
+from . import clock
 from .config import settings
 from .db import connect, nfc, norm
 
@@ -76,10 +77,10 @@ def config() -> dict:
 
 
 def _now() -> str:
-    return datetime.now(settings.timezone).isoformat(timespec="seconds")
+    return clock.now().isoformat(timespec="seconds")
 
 
-def _is_hotline(name: str | None) -> bool:
+def is_hotline(name: str | None) -> bool:
     n = norm(name)
     return bool(n) and any(norm(p) in n for p in config()["conversations"])
 
@@ -253,7 +254,7 @@ def list_cases(status: str = "all", q: str | None = None, since: str | None = No
 def scan_context(messages: list[dict] | None = None) -> dict:
     """Phần đưa kèm khi quét tin: nhóm nào là Hotline, quy tắc ghi ca, các ca đang mở gần đây."""
     with connect() as conn:
-        convs = [r["name"] for r in conn.execute("SELECT name FROM zalo_conversations") if _is_hotline(r["name"])]
+        convs = [r["name"] for r in conn.execute("SELECT name FROM zalo_conversations") if is_hotline(r["name"])]
         rows = conn.execute(_SELECT + " WHERE h.status='open' ORDER BY h.received_at DESC LIMIT 40").fetchall()
     ctx = {"conversations": convs, "rules": RULES,
            "open_cases": [{"case_id": r["id"], "code": f"HL-{r['id']}", "received_at": r["received_at"],
@@ -261,7 +262,7 @@ def scan_context(messages: list[dict] | None = None) -> dict:
                            "responded": bool(r["first_response_at"]), "cause": r["cause"], "note": r["note"]}
                           for r in rows]}
     if messages is not None:
-        ctx["messages_in_batch"] = sum(1 for m in messages if _is_hotline(m.get("conversation")))
+        ctx["messages_in_batch"] = sum(1 for m in messages if is_hotline(m.get("conversation")))
     return ctx
 
 

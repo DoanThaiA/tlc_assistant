@@ -311,7 +311,7 @@ def list_schedules(include_disabled: bool = True) -> dict:
         ceo = tasks.ceo_conversation(conn)
     return {"now": _iso(now), "schedules": items, "presets": presets_info(),
             "ceo_conversation": ceo["name"] if ceo else None,
-            "routine_webhook": bool(settings.routine_webhook_url), "worker": worker_status(now),
+            "routine_webhook": tasks.routine_ready(), "worker": worker_status(now),
             "scheduler": settings.task_scheduler}
 
 
@@ -461,10 +461,16 @@ def _since_for(conn: sqlite3.Connection, s: sqlite3.Row, slot_dt: datetime) -> s
         return _iso(tasks._at(slot_dt, datetime.min.time()))
     if mode == "prev_evening":
         return _iso(tasks._at(_prev_work_day(slot_dt.date()), tasks._hm("17:00")))  # type: ignore[arg-type]
-    prev = conn.execute("SELECT slot FROM ceo_schedule_runs WHERE schedule_id=? AND slot < ? AND status IN "
-                        "('done','skipped') ORDER BY slot DESC LIMIT 1", (s["id"], _iso(slot_dt))).fetchone()
+    # Lượt bị lỡ (skipped, chưa từng gọi) không tính là lượt trước: dữ liệu của nó chưa được báo cáo
+    prev = conn.execute("SELECT slot FROM ceo_schedule_runs WHERE schedule_id=? AND slot < ? AND (status='done' OR "
+                        "(status='skipped' AND fired_at IS NOT NULL)) ORDER BY slot DESC LIMIT 1",
+                        (s["id"], _iso(slot_dt))).fetchone()
     hours = PRESETS.get(s["preset"], {}).get("default_hours", 24)
-    floor = slot_dt - timedelta(hours=max(hours, 24))  # không lùi quá xa khi lâu không chạy
+    # Không lùi quá 24h khi lâu không chạy — nhưng bỏ qua ngày lịch nghỉ, để sáng thứ Hai còn thấy tin cuối tuần
+    floor = slot_dt - timedelta(hours=max(hours, 24))
+    days = set(json.loads(s["weekdays"])) or set(range(1, 8))
+    while floor.isoweekday() not in days:
+        floor -= timedelta(days=1)
     if prev:
         return _iso(max(datetime.fromisoformat(prev["slot"]), floor))
     return _iso(slot_dt - timedelta(hours=hours))
@@ -529,7 +535,7 @@ def tick(now: datetime | None = None) -> dict:
                              "WHERE id=?", (niso, "Không có kết quả sau "
                                             f"{RUN_OPEN_HOURS} giờ (routine không chạy / chưa cấu hình)", r["id"]))
             summary["closed"] += 1
-        if settings.routine_webhook_url:
+        if tasks.routine_ready():
             to_fire = _lock_due(conn, niso, "server", 50)
     if to_fire:
         summary["fired"] = [r["id"] for r in to_fire]
@@ -634,8 +640,9 @@ def worker_status(now: datetime | None = None) -> dict:
             last = None
     alive = bool(last and last.get("at") and
                  datetime.fromisoformat(last["at"]) >= now - timedelta(minutes=WORKER_ALIVE_MINUTES))
-    mode = "server" if settings.routine_webhook_url else "extension" if alive else "none"
-    return {"mode": mode, "webhook": bool(settings.routine_webhook_url), "extension_alive": alive,
+    mode = "server" if tasks.routine_ready() else "extension" if alive else "none"
+    return {"mode": mode, "webhook": bool(settings.routine_webhook_url), "builtin": tasks.routine_ready() and not
+            settings.routine_webhook_url, "extension_alive": alive,
             "extension_last_seen": last.get("at") if last else None,
             "extension_worker": last.get("worker") if last else None}
 
@@ -658,15 +665,16 @@ def run_now(schedule_id: int, actor: str = "quản trị", sync: bool = False) -
             slot += timedelta(seconds=1)
         if not rid:
             raise ValueError("Không tạo được lượt chạy, thử lại sau vài giây")
+        conn.execute("UPDATE ceo_schedule_runs SET next_try_at=? WHERE id=?", (_iso(now), rid))  # chạy ngay, không chờ slot
         r = conn.execute(_RUN_SELECT + " WHERE r.id=?", (rid,)).fetchone()
-        if settings.routine_webhook_url:
+        if tasks.routine_ready():
             conn.execute("UPDATE ceo_schedule_runs SET status='fired', fired_at=?, attempts=1, next_try_at=NULL, "
                          "fired_by='server' WHERE id=?", (_iso(now), rid))
     run = _run_out(r) | {"attempts": 1}
-    if settings.routine_webhook_url:
+    if tasks.routine_ready():
         _fire([run], now, sync=sync)
     out = get_run(rid) or run
-    if not settings.routine_webhook_url:
+    if not tasks.routine_ready():
         ws = worker_status(now)
         out["warning"] = ("Lượt đã xếp chờ — Chrome extension sẽ gọi routine trong khoảng 1 phút"
                           if ws["extension_alive"] else

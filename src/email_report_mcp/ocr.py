@@ -16,6 +16,7 @@ from __future__ import annotations
 import base64
 import io
 import json
+import re
 import logging
 import threading
 import time
@@ -26,6 +27,7 @@ from datetime import datetime, timedelta
 from typing import Any
 
 from . import db
+from . import clock
 from .config import settings
 
 log = logging.getLogger(__name__)
@@ -51,7 +53,7 @@ def enabled() -> bool:
 
 
 def _now() -> datetime:
-    return datetime.now(settings.timezone)
+    return clock.now()
 
 
 # ---------------------------------------------------------------------------
@@ -80,6 +82,15 @@ def status() -> dict:
 # ---------------------------------------------------------------------------
 # Gọi OCR.space
 # ---------------------------------------------------------------------------
+# "You may only perform this action upto maximum 500 number of times within 86400 seconds" = hết lượt.
+# "File size exceeds the maximum permissible limit" / "maximum page limit" = lỗi của riêng file đó.
+_QUOTA_MSG = re.compile(r"number of times|times within|rate limit|too many requests|quota|per (?:day|hour|minute)", re.I)
+
+
+def _api_error(msg: str) -> OcrError | QuotaError:
+    return (QuotaError if _QUOTA_MSG.search(msg) else OcrError)(msg[:300])
+
+
 def _call(data: bytes, mime: str, filetype: str) -> str:
     if usage_today() >= settings.ocr_daily_limit:
         raise QuotaError(f"đã dùng {settings.ocr_daily_limit} lượt OCR hôm nay")
@@ -111,14 +122,13 @@ def _call(data: bytes, mime: str, filetype: str) -> str:
     except ValueError as e:
         raise OcrError("OCR.space trả về dữ liệu không hợp lệ") from e
     if not isinstance(res, dict):  # vd thông báo hết lượt trả về dạng chuỗi
-        msg = str(res)
-        raise (QuotaError if "maximum" in msg.lower() else OcrError)(msg[:300])
+        raise _api_error(str(res))
     results = res.get("ParsedResults") or []
     texts = [(p.get("ParsedText") or "").strip() for p in results if p.get("FileParseExitCode") == 1]
     if res.get("IsErroredOnProcessing") and not any(texts):
         msg = res.get("ErrorMessage")
         msg = "; ".join(msg) if isinstance(msg, list) else str(msg or res.get("ErrorDetails") or "lỗi OCR")
-        raise (QuotaError if "maximum" in msg.lower() else OcrError)(msg[:300])
+        raise _api_error(msg)
     return "\n\n".join(t for t in texts if t)
 
 
@@ -234,8 +244,9 @@ def _finish(row: Any, text: str, note: str | None, failed: str | None = None) ->
     from .attachments import MAX_TEXT_CHARS, _clean
 
     with db.connect() as conn:
-        rep = conn.execute("SELECT status, attachments FROM reports WHERE id=?", (row["report_id"],)).fetchone()
+        # Xoá trước để giữ khoá ghi: thư bị loại đúng lúc này thì lần đọc dưới thấy ngay, không ghi ngược nội dung vào
         conn.execute("DELETE FROM ocr_queue WHERE id=?", (row["id"],))
+        rep = conn.execute("SELECT status, attachments FROM reports WHERE id=?", (row["report_id"],)).fetchone()
         if not rep or rep["status"] == "discarded":
             return
         atts = json.loads(rep["attachments"] or "[]")
