@@ -14,7 +14,7 @@
  *     sửa thì GIỮ NGUYÊN. Dòng đã bị xoá khỏi bảng thì không tạo lại.
  *   - Sheet ẩn "_hotline_sync" lưu mã ca (HL-…) ↔ STT và giá trị đã ghi — đừng xoá.
  *
- * Cài đặt (chi tiết trong README.md):
+ * Cài đặt (chi tiết trong docs/hotline.md):
  *   1. File phải là Google Sheets (mở file .xlsx → Tệp → Lưu dưới dạng Google Trang tính). Tài khoản chạy script phải
  *      có quyền chỉnh sửa file đó.
  *   2. Dán file này vào CÙNG project Apps Script với Code.gs (dùng chung SERVER_URL, API_KEY), hoặc một project mới

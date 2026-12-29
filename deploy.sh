@@ -192,7 +192,7 @@ cmd_app() {
   if curl -fsS --max-time 10 "https://${domain}/health" >/dev/null 2>&1; then
     say "Hoạt động: https://${domain}/health"
   else
-    warn "Chưa gọi được https://${domain}/health — cần cấu hình nginx trên host + certbot (xem README)."
+    warn "Chưa gọi được https://${domain}/health — cần cấu hình nginx trên host + certbot (xem docs/trien-khai.md)."
   fi
   docker image prune -f >/dev/null 2>&1 || true
   print_info

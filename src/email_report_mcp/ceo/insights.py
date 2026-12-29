@@ -125,7 +125,6 @@ def workload() -> dict:
 # --- Rủi ro -----------------------------------------------------------------------------------------------------------------------
 AREAS = {"tien": "Tiền", "khach": "Khách hàng", "kinh_doanh": "Kinh doanh", "chat_luong": "Chất lượng", "quyet_dinh": "Quyết định",
          "nhan_su": "Con người"}
-SEVERITY = {"high": "Cao", "medium": "Vừa", "low": "Thấp"}
 
 
 def _pct(v: float) -> str:

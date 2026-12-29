@@ -2,7 +2,7 @@
  * Đẩy email từ Gmail sang Email Report MCP server (trạng thái CHỜ DUYỆT).
  * Claude Desktop (tác vụ định kỳ) sẽ dùng MCP tools để giữ email công việc và loại email không liên quan.
  *
- * Cài đặt (chi tiết trong README.md của dự án):
+ * Cài đặt (chi tiết trong docs/gmail.md của dự án):
  *   1. Mở https://script.google.com bằng tài khoản Gmail nhận báo cáo → New project → dán file này.
  *   2. Project Settings → Script properties → thêm:
  *        SERVER_URL = https://mcp.congty.vn      (địa chỉ server, không có /mcp)

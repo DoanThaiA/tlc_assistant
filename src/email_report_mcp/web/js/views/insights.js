@@ -1,6 +1,6 @@
 /* Rủi ro & dự báo: việc dễ vỡ xếp theo mức nặng, dòng tiền có thử giả định, dự báo cuối tháng, tải việc từng người. */
 import { askAssistant } from "../ask.js";
-import { chart, short } from "../charts.js";
+import { chart } from "../charts.js";
 import { addDays, api, closeModal, confirmBox, fail, fmtDate, h, openModal, state, toast } from "../core.js";
 import { icon } from "../icons.js";
 import { openSource } from "../markdown.js";

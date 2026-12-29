@@ -221,7 +221,7 @@ CHAPTERS: list[dict] = [
                    "**Sửa** (đổi nhóm, tóm tắt, ngày) hoặc **+ Thêm email** để nhập tay.",
                    "**Loại bỏ** (khi tích chọn): xoá nội dung nhưng ghi nhớ để không nhập lại. **Xoá**: xoá hẳn, không "
                    "hoàn tác.",
-                   "[Nhật ký nhập](#/imports): xem mỗi lần email được đưa vào hệ thống (bao nhiêu mới, trùng, lỗi)."),
+                   "[Nhật ký nhập](#/overview) ở cuối trang Tình trạng dữ liệu: xem mỗi lần email được đưa vào hệ thống (bao nhiêu mới, trùng, lỗi)."),
                 p("**File đính kèm đọc được**: PDF, Word (.docx và .doc đời cũ), Excel, PowerPoint (.pptx), RTF, "
                   "OpenDocument, CSV, văn bản, file nén .zip, thư đính kèm (.eml/.msg — kể cả file bên trong); ảnh và "
                   "PDF scan khi tính năng OCR đang bật. File quá lớn (trên 10 MB), .ppt đời cũ, .rar/.7z, .heic, file "
@@ -434,7 +434,7 @@ CHAPTERS: list[dict] = [
                    "bỏ qua không."],
                   ["Nhóm Zalo ghi “Chưa quét” hoặc không có tin", "Tên hội thoại đúng như trên Zalo Web; tài khoản trợ lý "
                    "còn trong nhóm; nhóm không ở chế độ Ngừng theo dõi."],
-                  ["Email mới không vào hệ thống", "Xem Tình trạng hệ thống và [Nhật ký nhập](#/imports). Thư nằm ở Spam, "
+                  ["Email mới không vào hệ thống", "Xem [Tình trạng dữ liệu](#/overview), gồm cả Nhật ký nhập email. Thư nằm ở Spam, "
                    "Quảng cáo, Mạng xã hội mặc định không được lấy. Vẫn lỗi thì báo kỹ thuật."],
                   ["Email chờ lọc dồn lại", "Nhắn trợ lý “lọc email đang chờ”, hoặc duyệt tay ở trang "
                    "[Email chờ lọc](#/pending)."],

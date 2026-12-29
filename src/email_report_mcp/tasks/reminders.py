@@ -50,11 +50,6 @@ def plan_reminders(type_: str, due_at: str | None, now: datetime, p: dict,
     return [_iso(c) for c in res[:cap]]
 
 
-def _people_tag(t: sqlite3.Row | dict) -> str:
-    m = json.loads(t["mentions"] or "[]") if isinstance(t["mentions"], str) else (t["mentions"] or [])
-    return ", ".join(m) if m else (t["assignee"] or "")
-
-
 def _line(t: sqlite3.Row | dict, now: datetime, with_owner: bool = True) -> str:
     owner = f" — {t['assignee']}" if with_owner and t["assignee"] else ""
     when = due_label(t["due_at"], now) if t["due_at"] else (t["due_text"] or "chưa có hạn")

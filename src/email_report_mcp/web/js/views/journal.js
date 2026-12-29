@@ -1,7 +1,6 @@
 /* Sổ CEO: quyết định kèm kỳ vọng và ngày nhìn lại, ghi chú, điều trợ lý phải luôn nhớ. */
 import { askAssistant } from "../ask.js";
 import { addDays, api, closeModal, debounce, fail, fmtDate, h, openModal, qs, state, toast } from "../core.js";
-import { icon } from "../icons.js";
 import { openSource } from "../markdown.js";
 import { customerSelect, deleteButton, onSubmit, segments } from "../ui.js";
 

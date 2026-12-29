@@ -1,6 +1,6 @@
 /* Tình hình dữ liệu: số email, nộp báo cáo, trạng thái hệ thống, kết nối MCP. */
 import {
-  $, WEEKDAYS, addDays, api, catLabel, fmtDate, fmtDateTime, h, initials, loadMeta, longDate, qs, state,
+  $, WEEKDAYS, addDays, api, catLabel, fail, fmtDate, fmtDateTime, h, initials, loadMeta, longDate, qs, state,
   toast,
 } from "../core.js";
 import { employeeForm } from "./employees.js";
@@ -188,6 +188,32 @@ export async function viewOverview(root) {
           h("button", { class: "btn", type: "button", onclick: async () => {
             try { await navigator.clipboard.writeText(mcpUrl + "?key="); toast("Đã sao chép — dán API key vào cuối"); } catch { urlInput.select(); }
           } }, "Sao chép")))),
+    h("div", { class: "spacer" }),
+    importLog(),
   );
   await loadSubs(today);
+}
+
+/** Nhật ký các lần Apps Script đẩy email vào; chỉ tải khi mở ra. */
+function importLog() {
+  const box = h("div", { class: "table-wrap" });
+  const el = h("details", { class: "panel panel-pad" }, h("summary", {}, "Nhật ký nhập email"), box);
+  el.addEventListener("toggle", async () => {
+    if (!el.open) return;
+    try {
+      const data = await api("GET", "/api/imports?limit=200");
+      box.replaceChildren(data.items.length
+        ? h("table", {},
+          h("thead", {}, h("tr", {}, ["Thời điểm", "Nguồn", "Nhận", "Mới", "Trùng", "Lỗi"].map((x) => h("th", {}, x)))),
+          h("tbody", {}, data.items.map((x) => h("tr", {},
+            h("td", { class: "nowrap" }, fmtDateTime(x.at)),
+            h("td", {}, x.source ? h("span", { class: "badge" }, x.source) : "—"),
+            h("td", {}, x.received),
+            h("td", {}, x.inserted ? h("span", { class: "badge ok" }, `+${x.inserted}`) : "0"),
+            h("td", { class: "muted" }, x.duplicate),
+            h("td", {}, x.failed ? h("span", { class: "badge danger" }, x.failed) : "0")))))
+        : h("div", { class: "empty" }, "Chưa có lần nhập nào."));
+    } catch (e) { fail(e); }
+  });
+  return el;
 }

@@ -12,7 +12,6 @@ import { viewFlow } from "./views/flow.js";
 import { viewEmployees } from "./views/employees.js";
 import { viewGuide } from "./views/guide.js";
 import { viewHome } from "./views/home.js";
-import { viewImports } from "./views/imports.js";
 import { viewInsights } from "./views/insights.js";
 import { viewJournal } from "./views/journal.js";
 import { viewMeetings } from "./views/meetings.js";
@@ -51,14 +50,13 @@ const PAGES = {
   employees: { label: "Nhân viên", icon: "people", view: viewEmployees },
   users: { label: "Tài khoản", icon: "key", view: viewUsers, admin: true },
   overview: { label: "Tình trạng dữ liệu", icon: "pulse", view: viewOverview },
-  imports: { label: "Nhật ký nhập", icon: "download", view: viewImports },
   guide: { label: "Hướng dẫn sử dụng", icon: "book", view: viewGuide },
 };
 const GROUPS = [
   { pages: ["home", "chat", "meetings", "tasks", "insights", "customers", "journal", "schedules", "sources"] },
   { label: "Trình bày", pages: ["scenarios", "flow", "zalosim"] },
   { label: "Kho dữ liệu", pages: ["pending", "reports", "messages", "replies", "outbox"], fold: true },
-  { label: "Cài đặt", pages: ["zalo", "rules", "employees", "users", "overview", "imports", "guide"], fold: true },
+  { label: "Cài đặt", pages: ["zalo", "rules", "employees", "users", "overview", "guide"], fold: true },
 ];
 const allowed = (p) => !(p.admin && !isAdmin()) && !(p.demo && !state.me.demo);
 
@@ -83,6 +81,7 @@ function buildNav() {
 
 function showPage() {
   let id = (location.hash.match(/^#\/(\w+)/) || [])[1];
+  if (id === "imports") id = "overview";   // trang cũ đã gộp; hướng dẫn do admin tự sửa có thể còn liên kết
   if (!Object.hasOwn(PAGES, id || "") || !allowed(PAGES[id])) id = "home";
   const page = PAGES[id];
   hooks.leave.splice(0).forEach((fn) => fn());

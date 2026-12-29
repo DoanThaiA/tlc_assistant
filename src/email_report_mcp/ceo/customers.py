@@ -8,7 +8,7 @@ from typing import Any
 
 from .. import db, hotline, metrics, tasks
 from ..db import connect, norm
-from .common import SCHEMA, choice, days_from_today, delete as _delete, fetch, money, text, write  # noqa: F401
+from .common import choice, days_from_today, delete as _delete, fetch, money, text, write
 
 KINDS = {"npp": "Nhà phân phối", "du_an": "Khách dự án", "chuoi": "Chuỗi bán lẻ", "le": "Khách khác", "ncc": "Nhà cung cấp"}
 LEVELS = {"red": "Cần xử lý", "amber": "Cần để ý", "green": "Ổn"}

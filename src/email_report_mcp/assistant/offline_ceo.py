@@ -493,9 +493,6 @@ def month_view(text: str) -> Intent:
     return Intent([[("get_month_forecast", {"code": code})], [("show_metric_chart", {"code": code, "view": "trend", "days": 56})]], answer)
 
 
-_PAGES = {"home": "Bàn điều hành", "insights": "Rủi ro & dự báo", "customers": "Khách hàng", "journal": "Sổ CEO"}
-
-
 def risk_view(_: str) -> Intent:
     def answer(r: Results) -> str:
         d = _get(r, "get_risks")

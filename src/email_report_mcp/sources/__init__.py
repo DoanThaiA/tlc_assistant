@@ -6,4 +6,4 @@ reports.py     đọc số ghi trong email báo cáo của nhân viên bằng lu
 checks.py      so số trong báo cáo với phần mềm; số chưa có phần mềm nào giữ (xưởng) thì chờ CEO duyệt
 """
 
-from .connectors import Batch, Connector, connected, owner, set_connectors  # noqa: F401
+from .connectors import Batch, connected, owner, set_connectors  # noqa: F401

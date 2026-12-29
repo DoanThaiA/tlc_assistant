@@ -10,4 +10,3 @@ Tất cả tính bằng luật trên dữ liệu trong CSDL, không gọi LLM.
 """
 
 from . import cash, customers, insights, journal, meetings  # noqa: F401
-from .common import SCHEMA  # noqa: F401

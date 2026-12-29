@@ -38,7 +38,6 @@ RUN_OPEN_HOURS = 3        # lượt đã gọi routine mà chưa báo xong sau n
 MAX_ATTEMPTS = 3          # gọi routine lỗi: thử lại sau 5 / 10 phút
 MAX_TIMES = 12
 WORKER_ALIVE_MINUTES = 5  # extension lấy lượt trong ngần này phút -> coi như đang chạy
-RUN_STATUSES = ("pending", "fired", "done", "skipped", "failed", "expired")
 OPEN = ("pending", "fired")
 
 FORMAT_RULES = (

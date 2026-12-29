@@ -8,7 +8,7 @@ from starlette.requests import Request
 
 from .. import metrics
 from ..sources import checks, sync
-from .core import _actor, _body, _int, _q, _run, api
+from .core import _actor, _body, _run, api
 
 
 @api
@@ -29,14 +29,8 @@ async def figure_decide(request: Request) -> Any:
     return await _run(checks.decide, int(request.path_params["id"]), str(data.get("action") or ""), _actor(request), data.get("value"), data.get("note"))
 
 
-@api
-async def orders(request: Request) -> Any:
-    return await _run(sync.orders, _q(request, "customer"), _q(request, "region"), _q(request, "from"), _q(request, "to"), _int(request, "limit", 30))
-
-
 ROUTES = [
     ("GET", "/api/sources", overview),
     ("POST", "/api/sources/sync", sync_now),
-    ("GET", "/api/sources/orders", orders),
     ("POST", "/api/sources/figures/{id:int}", figure_decide),
 ]
