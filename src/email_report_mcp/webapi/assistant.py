@@ -8,13 +8,18 @@ from typing import Any, AsyncIterator
 from starlette.requests import Request
 from starlette.responses import StreamingResponse
 
-from .. import metrics
+from .. import export, metrics
 from ..assistant import automation, brief, engine, store
-from .core import _actor, _body, _err, _int, _q, _run, api, current_user, NotFound, SECURITY_HEADERS
+from .core import _actor, _body, _err, _int, _q, _run, api, attachment, ceo_api, current_user, NotFound, SECURITY_HEADERS
 
 
 def _user_id(request: Request) -> int | None:
     return (current_user(request) or {}).get("id")
+
+
+def _private(request: Request) -> bool:
+    """Trợ lý được đưa dữ liệu riêng của CEO cho người này không."""
+    return (current_user(request) or {}).get("role") == "admin"
 
 
 async def _thread(request: Request) -> dict:
@@ -59,7 +64,7 @@ async def ask(request: Request) -> Any:
     data = await _body(request)
     tid = data.get("thread_id")
     thread, _ = await engine.ask(_user_id(request), _actor(request), str(data.get("text") or ""),
-                                 int(tid) if tid is not None else None)
+                                 int(tid) if tid is not None else None, private=_private(request))
     return {"thread": thread}
 
 
@@ -86,7 +91,7 @@ async def decide(request: Request) -> Any:
     data = await _body(request)
     edits = data.get("edits")
     turn = await engine.decide(t, _actor(request), int(data["item_id"]), data.get("approve") is True,
-                               edits if isinstance(edits, dict) else None)
+                               edits if isinstance(edits, dict) else None, private=_private(request))
     return {"running": turn is not None, "item": await _run(store.item, int(data["item_id"]), t["id"])}
 
 
@@ -96,11 +101,18 @@ async def stop(request: Request) -> Any:
 
 
 @api
+async def export_text(request: Request) -> Any:
+    """Văn bản trợ lý soạn (người dùng có thể đã sửa) thành Word / PDF. Không lưu lại gì."""
+    d = await _body(request)
+    return attachment(*await _run(export.render, str(d.get("format") or "docx"), d.get("title"), d.get("text")))
+
+
+@ceo_api
 async def dashboard(_: Request) -> Any:
     return await _run(brief.build)
 
 
-@api
+@ceo_api
 async def metric_series(request: Request) -> Any:
     return await _run(metrics.series, _q(request, "code") or "doanh_thu", _int(request, "days", metrics.PERIOD))
 
@@ -123,6 +135,7 @@ ROUTES: list = [
     ("GET", "/api/assistant/status", status),
     ("GET", "/api/assistant/threads", threads),
     ("POST", "/api/assistant/ask", ask),
+    ("POST", "/api/assistant/export", export_text),
     ("POST", "/api/assistant/event", event),
     ("GET", "/api/assistant/threads/{id:int}", thread_get),
     ("PUT", "/api/assistant/threads/{id:int}", thread_update),

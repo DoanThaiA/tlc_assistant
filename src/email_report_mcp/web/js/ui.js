@@ -1,5 +1,5 @@
 /* Ô nhập và khối dùng chung của các trang điều hành: chọn người, nhập tiền bằng chữ, nhóm nút, mục trong hộp thoại. */
-import { api, closeModal, confirmBox, fail, h, toast } from "./core.js";
+import { api, closeModal, confirmBox, download, fail, h, toast } from "./core.js";
 import { short } from "./charts.js";
 import { icon } from "./icons.js";
 
@@ -102,6 +102,17 @@ export function dateButton(value, label, onPick) {
   const input = h("input", { type: "date", value, "aria-label": label, onclick: () => { try { input.showPicker(); } catch { /* trình duyệt cũ: gõ thẳng */ } },
     onchange: () => { if (input.value) onPick(input.value); } });
   return h("label", { class: "date-pick", title: "Đổi ngày" }, h("span", {}, `${value.slice(8)}/${value.slice(5, 7)}`), input);
+}
+
+/** Hai nút tải Word và PDF. get(định dạng) trả [đường dẫn, nội dung gửi kèm?]. */
+export function exportButtons(get, cls = "btn sm") {
+  return [["docx", "Word"], ["pdf", "PDF"]].map(([format, label]) => {
+    const b = h("button", { class: cls, type: "button", title: `Tải bản ${label}`, onclick: async () => {
+      b.disabled = true;
+      try { await download(...get(format)); } catch (e) { fail(e); } finally { b.disabled = false; }
+    } }, icon("download"), label);
+    return b;
+  });
 }
 
 /** Nút xoá có hỏi lại, xoá xong thì đóng hộp thoại và vẽ lại trang. */

@@ -134,8 +134,9 @@ async def _guard(turn: Turn, thread: dict, ctx: toolbox.Context) -> None:
 async def _loop(turn: Turn, thread: dict, ctx: toolbox.Context) -> None:
     provider = make_provider(thread["provider"], thread["model"])
     tools = await toolbox.tools()
-    api_tools = [t.api() for t in tools.values()]
-    system = await _db(store.system_prompt, thread["id"])
+    api_tools = [t.api() for t in tools.values() if ctx.private or not t.private]
+    # Tài khoản thường: dựng lại chỉ dẫn, hội thoại mở từ trước có thể còn lưu lời CEO dặn
+    system = await _db(store.system_prompt, thread["id"]) if ctx.private else await _db(prompt.build, False)
     for _ in range(MAX_STEPS):
         reply: Reply | None = None
         await turn.emit("thinking")
@@ -186,7 +187,8 @@ async def _run_calls(turn: Turn, tools: dict[str, toolbox.Tool], calls: list[dic
 
     async def one(call: dict) -> None:
         tool, args, cid = tools.get(call["name"]), call.get("input"), call["id"]
-        problem = f"Không có công cụ {call['name']}" if tool is None else tool.check(args)
+        problem = (f"Không có công cụ {call['name']}" if tool is None else toolbox.PRIVATE if tool.private and not ctx.private
+                   else tool.check(args))
         if problem or tool is None:
             results[cid] = _result(cid, problem or "", True)
             return
@@ -241,7 +243,8 @@ def _unanswered(thread_id: int) -> list[dict]:
     return out
 
 
-async def ask(user_id: int | None, actor: str, text: str, thread_id: int | None = None) -> tuple[dict, Turn]:
+async def ask(user_id: int | None, actor: str, text: str, thread_id: int | None = None, *, private: bool) -> tuple[dict, Turn]:
+    """private: người hỏi được xem dữ liệu riêng của CEO (tài khoản quản trị)."""
     text = text.strip()
     if not text:
         raise ValueError("Câu hỏi trống")
@@ -255,7 +258,7 @@ async def ask(user_id: int | None, actor: str, text: str, thread_id: int | None 
         name = await _db(provider_name)
         title = " ".join(text.split())
         thread = await _db(store.create_thread, user_id, title if len(title) <= 70 else title[:69] + "…", name,
-                           settings.llm_model if name == "anthropic" else "offline", await _db(prompt.build))
+                           settings.llm_model if name == "anthropic" else "offline", await _db(prompt.build, private))
     def record() -> None:
         content = _unanswered(thread["id"])
         content.append({"type": "text", "text": f"{prompt.context_line(actor)}\n{text}"})
@@ -266,10 +269,11 @@ async def ask(user_id: int | None, actor: str, text: str, thread_id: int | None 
         if current(thread["id"]):
             raise ValueError("Trợ lý đang trả lời, đợi xong hoặc bấm dừng trước")
         await _db(record)
-        return thread, _launch(thread, toolbox.Context(actor))
+        return thread, _launch(thread, toolbox.Context(actor, private=private))
 
 
-async def decide(thread: dict, actor: str, item_id: int, approve: bool, edits: dict | None = None) -> Turn | None:
+async def decide(thread: dict, actor: str, item_id: int, approve: bool, edits: dict | None = None, *,
+                 private: bool) -> Turn | None:
     """Người dùng duyệt / bỏ qua một thẻ. Đủ mọi thẻ của lượt thì trợ lý chạy tiếp (trả về Turn)."""
     tid = thread["id"]
     async with _lock(tid):   # bấm hai lần / hai tab: chỉ lần đầu có tác dụng
@@ -278,7 +282,7 @@ async def decide(thread: dict, actor: str, item_id: int, approve: bool, edits: d
         item = await _db(store.item, item_id, tid)
         if not call_id or not item or item["status"] != "pending":
             raise ValueError("Hành động này đã được xử lý")
-        ctx = toolbox.Context(actor)
+        ctx = toolbox.Context(actor, private=private)
         if approve:
             waiting[call_id] = await _approve(item, call_id, edits or {}, ctx)
         else:

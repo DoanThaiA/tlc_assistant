@@ -9,11 +9,11 @@ from .. import clock, db, hotline, ingest, metrics, schedules, sources, tasks, z
 from ..config import settings
 from . import company as co
 from ..sources import reports, sync
-from . import ceo_life, daily, external, story
+from . import ceo_life, daily, external, more, story
 from .timeline import Timeline
 
 MARK = "demo_seed"   # dấu trong app_settings: chỉ CSDL có dấu này mới được xoá để nạp lại
-VERSION = 5         # tăng khi dữ liệu mẫu đổi cấu trúc: CSDL demo cũ sẽ được nạp lại
+VERSION = 6         # tăng khi dữ liệu mẫu đổi cấu trúc: CSDL demo cũ sẽ được nạp lại
 
 
 def _emails(t: Timeline, biz: daily.Business, drop: str) -> tuple[dict[tuple[str, date], int], dict[str, int]]:
@@ -50,7 +50,7 @@ def _emails(t: Timeline, biz: daily.Business, drop: str) -> tuple[dict[tuple[str
     ingest.save_batch([{"message_id": f"<demo-new-{i}@{co.DOMAIN}>", "sender_email": p["sender"],
                         "sender_name": p["name"], "subject": p["subject"], "body": p["body"],
                         "sent_at": t.at(p["day"], p["hm"]).isoformat()}
-                       for i, p in enumerate(story.pending_emails(t))], "gmail", "pending")
+                       for i, p in enumerate(story.pending_emails(t) + more.pending_emails(t))], "gmail", "pending")
     return daily_ids, by_subject
 
 
@@ -58,9 +58,10 @@ def _zalo(t: Timeline) -> dict[str, int]:
     """Trả về id tin theo khoá đặt trong story.zalo()."""
     keys: dict[str, int] = {}
     groups: dict[str, list[dict]] = defaultdict(list)
-    for m in story.zalo(t):
+    for m in story.zalo(t) + more.zalo(t):
         groups[m["conv"]].append(m | {"at": t.at(m["day"], m["hm"])})
     for conv, msgs in groups.items():
+        msgs.sort(key=lambda m: m["at"])
         last = msgs[-1]
         res = zalo.save_messages(conv, [
             {"sender": co.name(m["who"]), "sent_at": m["at"].isoformat(), "text": m["text"], "category": m["category"],
@@ -73,7 +74,7 @@ def _zalo(t: Timeline) -> dict[str, int]:
 
 
 def _hotline(t: Timeline) -> None:
-    for i, (who, product, issue, day, hm, hours, cause, dept, closed) in enumerate(story.HOTLINE):
+    for i, (who, product, issue, day, hm, hours, cause, dept, closed) in enumerate(sorted(more.HOTLINE + story.HOTLINE, key=lambda x: t.at(x[3], x[4]))):
         asked = t.at(day, hm)
         msgs = [{"sender": who, "sent_at": asked.isoformat(), "text": f"{product}: {issue}.", "category": "khieu_nai",
                  "summary": f"{product}: {issue}.", "tags": ["hotline", product], "important": "L2211" in issue}]
@@ -91,7 +92,7 @@ def _hotline(t: Timeline) -> None:
 
 
 def _tasks(t: Timeline, zalo_ids: dict[str, int], subjects: dict[str, int]) -> None:
-    for it in story.tasks(t):
+    for it in story.tasks(t) + more.tasks(t):
         created = t.at(*it["created"])
         src = next((i for s, i in subjects.items() if it.get("email") and it["email"] in s), None)
         zid = zalo_ids.get(it.get("zalo", ""))
@@ -116,7 +117,7 @@ def _sent(outbox_id: int, at: datetime) -> None:
 
 def _history(t: Timeline, drop: str) -> None:
     """Hỏi đáp và báo cáo tự động đã gửi những ngày trước."""
-    for conv, who, day, hm, question, answer in story.qa(t):
+    for conv, who, day, hm, question, answer in sorted(story.qa(t) + more.qa(t), key=lambda x: t.at(x[2], x[3])):
         at = t.at(day, hm)
         with clock.at(at):
             rid = zalo.claim_question(conv, co.name(who), at.isoformat(), question)["reply_id"]
@@ -124,7 +125,7 @@ def _history(t: Timeline, drop: str) -> None:
         _sent(sent["outbox_id"], at + timedelta(minutes=1))
     with db.connect() as conn:
         plans = {r["preset"]: r for r in conn.execute("SELECT * FROM ceo_schedules")}
-    for preset, day, hm, text in story.past_reports(t, drop):
+    for preset, day, hm, text in sorted(story.past_reports(t, drop) + more.past_reports(), key=lambda x: t.at(x[1], x[2])):
         at = t.at(day, hm)
         with clock.at(at):
             with db.connect() as conn:

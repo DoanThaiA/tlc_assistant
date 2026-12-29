@@ -16,7 +16,7 @@ Cùng một server, cùng domain:
 | Vai trò | Tên đăng nhập | Quyền |
 |---|---|---|
 | Quản trị viên | `admin` | Toàn quyền, tạo / khoá / xoá tài khoản người dùng (tab **Tài khoản**) |
-| Người dùng | do admin đặt | Mọi chức năng như admin, trừ quản lý tài khoản và sửa hướng dẫn (API trả 403) |
+| Người dùng | do admin đặt | Email, Zalo, việc, lịch tự động, cấu hình, hỏi trợ lý. API trả 403 với quản lý tài khoản, sửa hướng dẫn và dữ liệu riêng của CEO: `/api/dashboard`, `/api/metrics`, `/api/meetings`, `/api/journal`, `/api/customers`, `/api/cash`, `/api/insights`, `/api/sources` |
 
 Mật khẩu **ban đầu** của `admin` là `ADMIN_PASSWORD` trong `.env` (để trống = một API key trong `MCP_API_KEYS`);
 `deploy.sh` tự sinh và in ra cuối quá trình cài. Sau khi admin bấm **Đổi mật khẩu** trên web, mật khẩu (băm scrypt) nằm
@@ -43,6 +43,8 @@ Sai mật khẩu 10 lần trong 10 phút thì tên đăng nhập đó bị khoá
 | `GET /api/dashboard` · `GET /api/metrics/series?code=&days=` | Nội dung Bàn điều hành, số liệu theo ngày |
 | `POST /api/assistant/ask` `{text, thread_id}` · `GET /api/assistant/threads/{id}/stream` (SSE) | Hỏi trợ lý, nhận câu trả lời chạy dần |
 | `POST /api/assistant/threads/{id}/decide` `{item_id, approve, edits}` · `POST …/stop` | Duyệt / bỏ qua một hành động, dừng lượt đang chạy |
+| `POST /api/assistant/export` `{format: docx\|pdf, title, text}` | Văn bản trợ lý soạn (Markdown đơn giản) thành file Word / PDF, không lưu lại |
+| `GET /api/meetings/{id}/export?format=docx\|pdf` | Hồ sơ họp, hoặc biên bản nếu đã họp, thành file (admin) |
 | `GET /api/assistant/threads` · `GET/PUT/DELETE /api/assistant/threads/{id}` | Danh sách, xem, đổi tên / ghim, xoá hội thoại (riêng từng tài khoản) |
 | `POST /api/assistant/event` `{text}` | Extension báo có tin Zalo (API key, cần `ASSISTANT_AUTOMATION=1`) |
 | `GET /api/overview` · `GET /api/submissions?date=` · `GET /api/stats?date_from=&date_to=` · `GET /api/imports` | Tổng quan, ai đã/chưa nộp, thống kê, nhật ký nhập |

@@ -99,20 +99,23 @@ def run(env: dict) -> None:
     routes = [(path, method) for method, path in re.findall(r'\("([A-Z]+)", "(/api/[^"]+)", [\w.]+\)', src)]
     check(len(routes) > 35, f"tìm thấy {len(routes)} route")
     anon = client()
+    ceo = ("/api/dashboard", "/api/metrics/", "/api/meetings", "/api/journal", "/api/customers", "/api/cash", "/api/insights", "/api/sources")
+    check(all(any(p.startswith(x) for p, _ in routes) for x in ceo), "các trang riêng của CEO đều nằm trong bảng đường dẫn")
     for path, method in routes:
         if path in ("/api/login", "/api/logout"):
             continue
         url = path.replace("{id:int}", "999999")
         kw = {} if method in ("GET", "DELETE") else {"json": {}}
         want = path.startswith("/api/users") or (path.startswith("/api/guide") and (
-            method != "GET" or path == "/api/guide/edit")) or path in ("/api/assistant/event", "/api/demo/reset")
+            method != "GET" or path == "/api/guide/edit")) or path in ("/api/assistant/event", "/api/demo/reset") or path.startswith(ceo)
         r = user.request(method, url, **kw)
         if (r.status_code == 403) != want or r.status_code in (401, 500):
             raise AssertionError(f"user gọi {method} {path} -> {r.status_code}")
         r = anon.request(method, url, **kw)
         if r.status_code != 401:
             raise AssertionError(f"chưa đăng nhập gọi {method} {path} -> {r.status_code}, phải 401")
-    check(True, "user gọi được mọi API trừ tài khoản và sửa hướng dẫn (403); chưa đăng nhập -> 401")
+    check(True, "user gọi được mọi API trừ tài khoản, sửa hướng dẫn và dữ liệu riêng của CEO (403); chưa đăng nhập -> 401")
+    check(all(admin.get(p).status_code == 200 for p, m in routes if m == "GET" and p.startswith(ceo) and "{" not in p), "admin xem được mọi trang của CEO")
     check(user.post("/api/employees", json={"email": "x@y.vn", "name": "X"}).status_code == 201, "user thêm được nhân viên")
     check(user.post("/api/users", json={**new, "username": "lau"}).status_code == 403, "user không tạo được tài khoản")
     check(user.put(f"/api/users/{admin_id}", json={"password": "chiem-quyen"}).status_code == 403, "user không đặt lại được mật khẩu admin")
@@ -163,6 +166,7 @@ def run(env: dict) -> None:
             check(r.status_code == 200 and r.headers["content-type"] == "image/webp", f"{who}: ảnh {x}")
         check(all(pt["blocks"] for pt in parts if "sections" not in pt), f"{who}: không có mục rỗng")
     check("tai-khoan" not in binh.get("/api/guide").text, "user không thấy mục Tài khoản")
+    check("so-ceo" not in binh.get("/api/guide").text and "so-ceo" in admin.get("/api/guide").text, "user không thấy hướng dẫn các trang riêng của CEO")
     for bad in ("content.py", "..%2Fadmin.py", "khong-co.webp"):
         check(admin.get(f"/api/guide/images/{bad}").status_code == 404, f"không đọc được {bad}")
     r = admin.put("/api/guide/info", json={"gmail": "bc@congty.vn", "la": "x"})

@@ -10,7 +10,8 @@ from typing import Any
 from .. import clock, db
 from ..ceo import cash, customers, meetings
 from ..db import norm
-from . import offline_sources
+from . import dossier, offline_sources
+from .dossier import _vi
 from .offline import (_DUE_WORDS, _dm, _done, _get, _mail, _msg, _rows, _task, _topic, Call, Failed, find_person,
                       Intent, money, parse_due, pct, Results)
 
@@ -18,10 +19,6 @@ from .offline import (_DUE_WORDS, _dm, _done, _get, _mail, _msg, _rows, _task, _
 def _failed(r: Results, name: str) -> str | None:
     x = _get(r, name)
     return str(x) if isinstance(x, Failed) else None
-
-
-def _vi(v: float | None, unit: str = "%") -> str:
-    return str(v).replace(".", ",") + unit
 
 
 def span(text: str) -> tuple[str, str, str] | None:
@@ -175,32 +172,10 @@ def prepare(text: str) -> Intent | None:
         p = _get(r, "prepare_meeting")
         if isinstance(p, Failed):
             return str(p)
-        c, out = p.get("customer"), [f"**{m['title']}**, {m['when']}" + (f", {m['place']}" if m["place"] else "") + "."]
+        out = [f"**{m['title']}**, {m['when']}" + (f", {m['place']}" if m["place"] else "") + "."]
         if m["goal"]:
             out.append(f"**Cần chốt:** {m['goal']}")
-        if c:
-            facts = [f"- Mức: **{c['level_name']}**" + (f" ({'; '.join(c['reasons'])})" if c["reasons"] else "")]
-            if c["monthly_sales"]:
-                facts.append(f"- Doanh số bình quân {money(c['monthly_sales'])}/tháng" + (f", {_vi(c['sales_share_pct'])} doanh thu công ty" if c["sales_share_pct"] else ""))
-            facts += [f"- Người liên hệ: {c['contact']}"] if c["contact"] else []
-            out.append(f"### Điều phải biết về [{c['name']}](customer:{c['id']})\n" + "\n".join(facts))
-            news = sorted([(x["sent_at"], x["summary"] or x["subject"], _mail(x)) for x in c["emails"]]
-                          + [(x["sent_at"], x["summary"] or x["text"][:150], _msg(x)) for x in c["zalo"]], reverse=True)[:5]
-            if news:
-                out.append("### Diễn biến mới nhất\n" + "\n".join(f"- {s} {src}" for _, s, src in news))
-            if c["decisions"]:
-                out.append("### Lần trước đã quyết\n" + "\n".join(f"- {_dm(d['decided_at'])}: [{d['title']}](journal:{d['id']})" for d in c["decisions"][:3]))
-        elif p.get("issues"):
-            out.append("### Vấn đề nổi lên trong tuần\n" + "\n".join(f"- {x['summary'] or x['subject']} {_mail(x)}" for x in p["issues"][:5]))
-        if p.get("to_decide"):
-            out.append("### Anh/chị phải quyết\n" + "\n".join(f"- {_task(t)}" for t in p["to_decide"][:5]))
-        if p.get("people"):
-            out.append("### Người dự đang nợ việc\n" + "\n".join(
-                f"- **{x['name']}**: " + "; ".join(f"[#{t['id']} {t['title']}](task:{t['id']})" + (" (trễ)" if t["overdue"] else "") for t in x["tasks"][:3])
-                for x in p["people"]))
-        last = p.get("last_time")
-        if last:
-            out.append(f"### Biên bản lần trước ({_dm(last['start_at'])})\n{last['note'][:500]}")
+        out += dossier.sections(p)
         out.append("Họp xong, dán biên bản vào đây, em tách thành việc và nhắc từng người.")
         return "\n\n".join(out)
 

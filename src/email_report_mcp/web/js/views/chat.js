@@ -1,9 +1,10 @@
 /* Trợ lý AI: hội thoại trực tiếp, thấy từng bước tra cứu, thẻ biểu đồ / việc / thư nháp, và thẻ chờ duyệt trước khi hành động. */
 import { chart } from "../charts.js";
-import { api, closeModal, confirmBox, debounce, fail, h, hooks, openModal, qs, state, toast } from "../core.js";
+import { $, api, closeModal, confirmBox, debounce, fail, h, hooks, isAdmin, openModal, qs, state, toast } from "../core.js";
 import { icon } from "../icons.js";
 import { markdown, openSource } from "../markdown.js";
 import { canListen, hasVietnameseVoice, listen, speak } from "../speech.js";
+import { exportButtons } from "../ui.js";
 import { taskDetail } from "./tasks.js";
 
 const IDEAS = [
@@ -13,6 +14,11 @@ const IDEAS = [
   ["radar", "Thử trước khi quyết", ["Nếu giãn khoản Minh Phát 2 tuần thì sao?", "Nếu ngừng bán cho Thành Công thì ảnh hưởng thế nào?", "Dòng tiền 4 tuần tới thế nào?"]],
   ["bolt", "Giao việc, nhắn tin", ["Giao Long gửi bảng công nợ miền Trung trước 17h ngày mai", "Nhắn nhóm Kinh doanh: gửi kế hoạch tuần trước 10h sáng mai", "Mỗi sáng 7h gửi anh điểm tin công nợ"]],
   ["task", "Chuẩn bị, dọn việc", ["Chuẩn bị nội dung họp giao ban", "Lọc email đang chờ", "Hôm qua ai chưa nộp báo cáo?"]],
+];
+const STAFF_IDEAS = [   // tài khoản thường: không gợi ý câu hỏi về dữ liệu riêng của CEO
+  ["trend", "Nắm tình hình", ["Việc nào quá hạn?", "Hôm qua ai chưa nộp báo cáo?"]],
+  ["search", "Đào sâu một chuyện", ["SunEye 22W lỗi ra sao?", "Ca Hotline nào chưa ai phản hồi?"]],
+  ["task", "Dọn việc", ["Lọc email đang chờ"]],
 ];
 const APPROVE = {
   send_zalo: "Gửi tin", create_tasks: "Ghi việc", update_task: "Cập nhật việc", filter_emails: "Lọc email",
@@ -66,11 +72,7 @@ function documentCard(card) {
   return h("div", { class: "card-box" }, h("h3", {}, card.subject || "Văn bản nháp"), body,
     h("div", { class: "card-actions" },
       h("button", { class: "btn sm primary", type: "button", onclick: () => copy(body.value, "Đã sao chép văn bản") }, icon("copy"), "Sao chép"),
-      h("button", { class: "btn sm", type: "button", onclick: () => {
-        const a = h("a", { href: URL.createObjectURL(new Blob(["\ufeff" + body.value], { type: "text/plain;charset=utf-8" })), download: `${card.subject || "van-ban"}.txt` });
-        a.click();
-        setTimeout(() => URL.revokeObjectURL(a.href), 5000);
-      } }, icon("download"), "Tải về")));
+      exportButtons((format) => ["/api/assistant/export", { format, title: card.subject, text: body.value }])));
 }
 
 function cardNode(card) {
@@ -81,6 +83,9 @@ function cardNode(card) {
   return emailCard(card);
 }
 
+/** Tên file khi tải câu trả lời: tên hội thoại đang mở. */
+const docTitle = () => $(".chat-title")?.textContent || "Trả lời của trợ lý";
+
 function userNode(item) { return h("div", { class: "msg-user" }, item.text); }
 
 function textNode(item) {
@@ -89,7 +94,8 @@ function textNode(item) {
   } }, icon("sound"), "Đọc") : null;
   return h("div", { class: "msg-bot" }, markdown(item.text),
     h("div", { class: "msg-tools" },
-      h("button", { type: "button", class: "btn ghost sm", onclick: () => copy(item.text.replace(/\]\((email|zalo|task|meeting|customer|journal|page):[\w/]+\)/g, "]")) }, icon("copy"), "Sao chép"), read));
+      h("button", { type: "button", class: "btn ghost sm", onclick: () => copy(item.text.replace(/\]\((email|zalo|task|meeting|customer|journal|page):[\w/]+\)/g, "]")) }, icon("copy"), "Sao chép"),
+      item.text.length > 400 ? exportButtons((format) => ["/api/assistant/export", { format, title: docTitle(), text: item.text }], "btn ghost sm") : null, read));
 }
 
 function errorNode(item) {
@@ -302,7 +308,7 @@ function welcome(ask) {
   return h("div", { class: "welcome" },
     h("h1", {}, "Hỏi như hỏi một trợ lý ngồi cạnh"),
     h("p", { class: "muted" }, "Trợ lý tra email, Zalo, số liệu và bảng việc, luôn dẫn nguồn. Việc gì có tác động ra ngoài đều chờ anh/chị duyệt."),
-    h("div", { class: "ideas" }, IDEAS.map(([ic, title, list]) => h("section", {}, h("h2", {}, icon(ic), title),
+    h("div", { class: "ideas" }, (isAdmin() ? IDEAS : STAFF_IDEAS).map(([ic, title, list]) => h("section", {}, h("h2", {}, icon(ic), title),
       h("ul", {}, list.map((q) => h("li", {}, h("button", { type: "button", onclick: () => ask(q) }, q))))))));
 }
 
@@ -311,7 +317,7 @@ export async function viewChat(root) {
   const status = await api("GET", "/api/assistant/status");
   const log = h("div", { class: "log", "aria-live": "polite" });
   const scroll = h("div", { class: "chat-scroll" }, log);
-  const title = h("h1", {}, "Hội thoại mới");
+  const title = h("h1", { class: "chat-title" }, "Hội thoại mới");
   const threadsBox = h("ul", { class: "threads" });
   const input = h("textarea", { rows: 1, placeholder: "Hỏi, hoặc ra lệnh bằng lời", "aria-label": "Tin nhắn cho trợ lý", maxLength: 8000 });
   const send = h("button", { class: "btn primary icon", type: "submit", title: "Gửi" }, icon("up"));

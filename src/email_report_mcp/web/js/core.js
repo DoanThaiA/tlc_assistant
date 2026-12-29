@@ -109,6 +109,26 @@ export function fromLocalInput(v) {
   return `${v}:00${sign}${pad(Math.floor(Math.abs(off) / 60))}:${pad(Math.abs(off) % 60)}`;
 }
 
+/** Tải file máy chủ tạo ra. Có body thì gửi POST. */
+export async function download(path, body) {
+  const res = await fetch(path, body ? { method: "POST", credentials: "same-origin", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) } : { credentials: "same-origin" });
+  if (res.status === 401) { hooks.unauthorized(); throw new ApiError(401, "Phiên đăng nhập đã hết hạn"); }
+  if (!res.ok) throw new ApiError(res.status, (await res.json().catch(() => ({}))).message || `Lỗi ${res.status}`);
+  const name = decodeURIComponent((res.headers.get("Content-Disposition") || "").split("filename*=UTF-8''")[1] || "van-ban");
+  const a = h("a", { href: URL.createObjectURL(await res.blob()), download: name });
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+}
+
+/** Nội dung file dạng base64, để gửi trong JSON. */
+export async function fileBase64(file) {
+  const bytes = new Uint8Array(await file.arrayBuffer());
+  let bin = "";
+  for (let i = 0; i < bytes.length; i += 32768) bin += String.fromCharCode(...bytes.subarray(i, i + 32768));
+  return btoa(bin);
+}
+export const fmtSize = (n) => (n >= 1048576 ? `${(n / 1048576).toFixed(1).replace(".", ",")} MB` : `${Math.max(1, Math.round(n / 1024))} KB`);
+
 export function debounce(fn, ms = 350) {
   let t;
   return (...a) => { clearTimeout(t); t = setTimeout(() => fn(...a), ms); };

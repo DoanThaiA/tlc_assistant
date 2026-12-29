@@ -11,7 +11,7 @@ from typing import Any
 from .. import clock, db, metrics, tasks, zalo
 from ..config import settings
 from ..db import connect, norm
-from . import customers
+from . import customers, files, goal
 from .common import choice, delete as _delete, fetch, text, write
 
 STATUSES = {"planned": "Sắp họp", "done": "Đã họp", "cancelled": "Đã huỷ"}
@@ -103,7 +103,7 @@ def save(data: dict, actor: str = "", meeting_id: int | None = None) -> dict:
 def get(meeting_id: int) -> dict | None:
     with connect() as conn:
         r = conn.execute(_SELECT + " WHERE m.id=?", (meeting_id,)).fetchone()
-        return _out(r) if r else None
+    return _out(r) | {"files": files.listing(meeting_id)} if r else None
 
 
 def remove(meeting_id: int) -> bool:
@@ -167,7 +167,8 @@ _TASK = ("id", "type", "title", "assignee", "due_at", "due_label", "overdue", "p
 
 
 def prep(meeting_id: int) -> dict:
-    """Đọc trước khi vào họp: bối cảnh, việc đang nợ của người dự, điều CEO phải chốt, việc đã quyết lần trước."""
+    """Đọc trước khi vào họp: dữ liệu cho từng điều cần chốt (points), bối cảnh, việc đang nợ của người dự, điều CEO phải chốt,
+    việc đã quyết lần trước."""
     m = get(meeting_id)
     if not m:
         raise ValueError(f"Không có cuộc họp #{meeting_id}")
@@ -184,9 +185,11 @@ def prep(meeting_id: int) -> dict:
         c = customers.profile(m["customer_id"], recent=5)
         ids = {t["id"] for t in c["tasks"]}
         out["customer"] = c
+        out["points"] = goal.search(m, c["aliases"])
         out["to_decide"] = [{k: t.get(k) for k in _TASK} for t in waiting if t["id"] in ids]
     else:                                                     # họp nội bộ: nhìn cả công ty
         since = (clock.now() - timedelta(days=7)).date().isoformat()
+        out["points"] = goal.search(m)
         out["to_decide"] = [{k: t.get(k) for k in _TASK} for t in waiting]
         out["issues"] = [{k: x.get(k) for k in ("id", "subject", "summary", "employee_name", "sent_at")}
                          for x in db.attention_items(since, None, limit=30)["items"] if x.get("important")][:8]

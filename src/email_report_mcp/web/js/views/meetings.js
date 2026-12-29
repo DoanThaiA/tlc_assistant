@@ -1,10 +1,10 @@
 /* Lịch họp: nhìn cả tuần, đặt lịch có báo trùng giờ và gợi ý giờ trống, hồ sơ đọc trước, biên bản thành việc. */
 import { askAssistant } from "../ask.js";
 import { change } from "../charts.js";
-import { WEEKDAYS, WEEKDAYS_LONG, addDays, api, closeModal, debounce, fail, fmtDate, h, openModal, pad, qs, state, toast } from "../core.js";
+import { WEEKDAYS, WEEKDAYS_LONG, addDays, api, closeModal, confirmBox, debounce, fail, fileBase64, fmtDate, fmtSize, h, openModal, pad, qs, state, toast } from "../core.js";
 import { icon } from "../icons.js";
 import { openSource } from "../markdown.js";
-import { customerSelect, deleteButton, onSubmit, peoplePicker, reasonText, section, vnd } from "../ui.js";
+import { customerSelect, deleteButton, exportButtons, onSubmit, peoplePicker, reasonText, section, vnd } from "../ui.js";
 import { short } from "../charts.js";
 
 const LENGTHS = [[15, "15 phút"], [30, "30 phút"], [45, "45 phút"], [60, "1 giờ"], [90, "1 giờ 30"], [120, "2 giờ"], [180, "3 giờ"]];
@@ -86,7 +86,85 @@ export async function viewMeetings(root) {
   await load();
 }
 
+/* ----- Tài liệu đính kèm ----- */
+const MAX_FILE = 12 * 1024 * 1024;
+const ACCEPT = ".pdf,.doc,.docx,.xls,.xlsx,.xlsm,.pptx,.odt,.ods,.odp,.rtf,.csv,.txt,.md,.htm,.html,.eml,.msg,.zip,.jpg,.jpeg,.png,.webp";
+
+/** Nút chọn file, bỏ file quá lớn. onPick(files) */
+function filePicker(label, onPick) {
+  const input = h("input", { type: "file", multiple: true, accept: ACCEPT, hidden: true, onchange: () => {
+    const files = [...input.files];
+    input.value = "";
+    files.filter((f) => f.size > MAX_FILE).forEach((f) => toast(`${f.name} quá lớn, tối đa 12 MB`, true));
+    const ok = files.filter((f) => f.size <= MAX_FILE);
+    if (ok.length) onPick(ok);
+  } });
+  return h("span", {}, h("button", { class: "btn sm", type: "button", onclick: () => input.click() }, icon("plus"), label), input);
+}
+
+/** Gửi lần lượt, file lỗi thì báo và gửi tiếp file sau. Trả số file đã lưu. */
+async function upload(id, files) {
+  let n = 0;
+  for (const f of files) {
+    try { await api("POST", `/api/meetings/${id}/files`, { name: f.name, mime_type: f.type, data: await fileBase64(f) }); n++; } catch (e) { fail(e); }
+  }
+  return n;
+}
+
+const fileState = (f) => (f.status === "ok" ? "" : f.status === "ocr_pending" ? "Đang đọc chữ trong ảnh" : `Chưa đọc được: ${f.note || f.status_name}`);
+
+/** Danh sách tài liệu. reload: vẽ lại hồ sơ sau khi thêm, xoá. Trả {el, show(id)} để mở chữ của một file từ chỗ khác. */
+function fileList(m, reload) {
+  const openers = {};
+  const rows = m.files.map((f) => {
+    const text = h("pre", { class: "body-text file-text", hidden: true });
+    const toggle = async (open) => {
+      if (open && !text.textContent) {
+        try { text.textContent = (await api("GET", `/api/meetings/files/${f.id}`)).text; } catch (e) { fail(e); return; }
+      }
+      text.hidden = !open;
+      view.textContent = open ? "Ẩn nội dung" : "Xem nội dung";
+      view.setAttribute("aria-expanded", String(open));
+    };
+    const view = h("button", { class: "btn sm", type: "button", "aria-expanded": "false", onclick: () => toggle(text.hidden) }, "Xem nội dung");
+    const row = h("li", {}, h("div", { class: "file-row" }, icon("note"),
+      h("span", { class: "file-name" }, h("b", {}, f.name), h("span", { class: "muted small" }, [fmtSize(f.size), fileState(f)].filter(Boolean).join(" · "))),
+      f.chars ? view : null,
+      h("a", { class: "btn sm icon", href: `/api/meetings/files/${f.id}/download`, download: f.name, title: "Tải về", "aria-label": `Tải về ${f.name}` }, icon("download")),
+      h("button", { class: "btn sm icon", type: "button", title: "Xoá", "aria-label": `Xoá ${f.name}`, onclick: async () => {
+        if (await confirmBox("Xoá tài liệu", `Xoá hẳn ${f.name} khỏi cuộc họp này?`)) {
+          try { await api("DELETE", `/api/meetings/files/${f.id}`); toast("Đã xoá tài liệu"); } catch (e) { fail(e); }
+        }
+        reload();
+      } }, icon("trash"))), text);
+    openers[f.id] = async () => { await toggle(true); row.scrollIntoView({ block: "nearest", behavior: "smooth" }); };
+    return row;
+  });
+  const add = filePicker("Đính kèm", async (files) => {
+    add.firstChild.disabled = true;
+    const n = await upload(m.id, files);
+    if (n) toast(n === 1 ? "Đã đính kèm 1 tài liệu" : `Đã đính kèm ${n} tài liệu`);
+    if (add.isConnected) reload();
+  });
+  return { show: (id) => openers[id] && openers[id](),
+    el: section("Tài liệu", rows.length ? h("ul", { class: "files" }, rows)
+      : h("p", { class: "muted small" }, "Báo giá, hợp đồng, bảng đối chiếu... Trợ lý đọc cùng email và Zalo để chuẩn bị."), add) };
+}
+
 /* ----- Một cuộc họp: đọc trước khi vào phòng ----- */
+const numberTiles = (rows) => h("div", { class: "mini-stats" }, rows.map((n) => h("div", {},
+  h("span", { class: "muted small" }, n.name), h("b", {}, short(n.value, n.unit)), n.change_pct == null ? null : change(n.change_pct, n.better))));
+
+/** Từng điều cần chốt kèm dữ liệu tìm được. */
+function pointBlocks(m, points, showFile) {
+  const source = (x) => h("button", { type: "button", class: "src", onclick: () => (x.kind === "file" ? showFile(x.id) : openSource(x.kind, x.id)) },
+    x.who + (x.at ? `, ${dm(x.at)}` : ""));
+  const found = (p) => [p.numbers.length ? numberTiles(p.numbers) : null, p.items.length ? h("ul", { class: "facts" }, p.items.map((x) => h("li", {}, x.text, " ", source(x)))) : null];
+  if (!m.goal) return points.some((p) => p.items.length || p.numbers.length) ? section("Liên quan tới cuộc họp", points.map(found)) : null;
+  return section("Cần chốt", points.map((p) => h("div", { class: "point" }, h("h3", {}, p.text), found(p),
+    p.items.length || p.numbers.length ? null : h("p", { class: "muted small" }, "Chưa thấy email, tin Zalo hay tài liệu nào nói về ý này. Nên hỏi người phụ trách hoặc đính kèm tài liệu."))));
+}
+
 const taskRow = (t) => h("li", {}, h("button", { type: "button", onclick: () => openSource("task", t.id) },
   h("span", { class: "task-main" }, h("b", {}, t.title), t.detail ? h("span", { class: "muted small" }, t.detail.slice(0, 160)) : null),
   h("span", { class: "due" + (t.overdue ? " late" : "") }, t.due_label ? (t.overdue ? "Quá hạn " : "") + t.due_label : "Chưa có hạn")));
@@ -103,8 +181,7 @@ function prepBlocks(p) {
       c.decisions.length ? h("p", { class: "muted" }, "Đã quyết trước đây: ", c.decisions.slice(0, 2).map((d) => h("button", { type: "button", class: "src", onclick: () => openSource("journal", d.id) }, d.title))) : null,
       h("button", { class: "btn sm", type: "button", onclick: () => openSource("customer", c.id) }, "Mở hồ sơ khách")) : null,
     p.to_decide.length ? section("Việc chờ anh/chị chốt", h("ul", { class: "task-rows" }, p.to_decide.slice(0, 5).map(taskRow))) : null,
-    p.numbers && p.numbers.length ? section("Số liệu 4 tuần", h("div", { class: "mini-stats" }, p.numbers.map((n) => h("div", {},
-      h("span", { class: "muted small" }, n.name), h("b", {}, short(n.value, n.unit)), change(n.change_pct, n.better))))) : null,
+    p.numbers && p.numbers.length ? section("Số liệu 4 tuần", numberTiles(p.numbers)) : null,
     p.issues && p.issues.length ? section("Tin quan trọng tuần qua", h("ul", { class: "facts" }, p.issues.slice(0, 5).map((x) => h("li", {}, x.summary || x.subject, " ",
       h("button", { type: "button", class: "src", onclick: () => openSource("email", x.id) }, `${x.employee_name || "Email"}, ${dm(x.sent_at)}`))))) : null,
     p.people.length ? section("Việc người dự đang giữ", p.people.map((x) => h("div", { class: "person-tasks" },
@@ -125,6 +202,7 @@ export async function meetingDetail(id, onChange) {
   const setStatus = async (status, text) => {
     try { await api("PUT", `/api/meetings/${id}`, { status }); toast(text); closeModal(); if (onChange) onChange(); } catch (e) { fail(e); }
   };
+  const files = fileList(m, () => { meetingDetail(id, onChange); });
   openModal({
     title: m.title,
     wide: true,
@@ -133,12 +211,14 @@ export async function meetingDetail(id, onChange) {
         row("Khách", m.customer && h("button", { type: "button", class: "src", onclick: () => openSource("customer", m.customer_id) }, m.customer)),
         row("Trạng thái", m.past ? "Đã họp xong, chưa ghi biên bản" : m.status_name),
         row("Nhắc trước", m.status === "planned" && !started ? (REMIND.find(([v]) => v === m.remind_minutes) || [0, `Trước ${m.remind_minutes} phút`])[1] : null)),
-      m.goal ? h("div", { class: "goal-note" }, h("b", {}, "Cần chốt"), h("p", {}, m.goal)) : null,
+      p ? pointBlocks(m, p.points, files.show) : m.goal ? h("div", { class: "goal-note" }, h("b", {}, "Cần chốt"), h("p", {}, m.goal)) : null,
       m.note ? section("Biên bản", h("pre", { class: "body-text" }, m.note)) : null,
+      files.el,
       p ? prepBlocks(p) : null,
     ],
     footer: [
       deleteButton(`/api/meetings/${id}`, "Xoá cuộc họp", `Xoá hẳn “${m.title}”? Nếu chỉ hoãn thì chọn Sửa, dời giờ.`, onChange),
+      m.status !== "cancelled" ? exportButtons((format) => [`/api/meetings/${id}/export?format=${format}`], "btn") : null,
       m.status === "planned" && !started ? h("button", { class: "btn", type: "button", onclick: () => setStatus("cancelled", "Đã huỷ cuộc họp") }, "Huỷ họp") : null,
       m.status === "cancelled" ? h("button", { class: "btn", type: "button", onclick: () => setStatus("planned", "Đã khôi phục cuộc họp") }, "Khôi phục") : null,
       h("button", { class: "btn", type: "button", onclick: () => meetingForm(m, onChange) }, "Sửa, dời giờ"),
@@ -155,6 +235,10 @@ export async function meetingForm(m, onSaved) {
   let clients;
   try { clients = await customerSelect(v.customer_id); } catch (e) { fail(e); return; }
   const people = peoplePicker(v.attendees, "meet-people");
+  const queue = [];
+  const picked = h("div", { class: "chips" });
+  const drawFiles = () => picked.replaceChildren(...queue.map((x) => h("span", { class: "chip" }, x.name,
+    h("button", { type: "button", "aria-label": `Bỏ ${x.name}`, onclick: () => { queue.splice(queue.indexOf(x), 1); drawFiles(); } }, icon("close")))));
   const length = isEdit ? minutesOf(v) : v.minutes || 60;
   const options = (list, now, text) => (list.some(([x]) => x === now) ? list : [...list, [now, text]]).map(([x, l]) => h("option", { value: x, selected: x === now }, l));
   const clash = h("div", { class: "full", "aria-live": "polite" });
@@ -168,7 +252,9 @@ export async function meetingForm(m, onSaved) {
     h("label", { class: "full", htmlFor: "meet-people" }, "Người dự", people),
     h("label", {}, "Địa điểm", h("input", { name: "place", maxLength: 200, value: v.place || "", placeholder: "vd: Phòng họp tầng 3" })),
     h("label", {}, "Khách hàng", clients),
-    h("label", { class: "full" }, "Cần chốt được gì", h("textarea", { name: "goal", class: "short", value: v.goal || "", placeholder: "Trợ lý dựa vào đây để chuẩn bị hồ sơ và nhắc trước giờ họp" })),
+    h("label", { class: "full" }, "Cần chốt được gì", h("textarea", { name: "goal", class: "short", value: v.goal || "", placeholder: "Mỗi ý một dòng, vd:\nMức giảm giá cho Đại Phúc\nNgày giao đợt 1" }),
+      h("span", { class: "muted small" }, "Trợ lý tìm email, tin Zalo, việc và số liệu cho từng ý, rồi nhắc lại trước giờ họp.")),
+    h("div", { class: "full attach" }, h("b", {}, "Tài liệu"), picked, filePicker("Chọn file", (list) => { queue.push(...list); drawFiles(); })),
     h("label", {}, "Nhắc tôi", h("select", { name: "remind" }, options(REMIND, v.remind_minutes ?? 30, `Trước ${v.remind_minutes} phút`))));
   const f = (n) => form.elements.namedItem(n);
   const save = h("button", { class: "btn primary", type: "submit", form: "meeting-form" }, isEdit ? "Lưu" : "Đặt lịch");
@@ -197,8 +283,9 @@ export async function meetingForm(m, onSaved) {
     const res = await api(isEdit ? "PUT" : "POST", isEdit ? `/api/meetings/${v.id}` : "/api/meetings", {
       title: f("title").value, start_at: `${f("day").value}T${f("time").value}:00${offset()}`, minutes: Number(f("minutes").value), place: f("place").value,
       attendees: people.values(), customer_id: Number(clients.value) || null, goal: f("goal").value, remind_minutes: Number(f("remind").value) });
+    const sent = await upload(res.id, queue);
     closeModal();
-    toast(isEdit ? "Đã lưu cuộc họp" : `Đã đặt lịch ${res.when}`);
+    toast((isEdit ? "Đã lưu cuộc họp" : `Đã đặt lịch ${res.when}`) + (sent ? `, kèm ${sent} tài liệu` : ""));
     if (onSaved) onSaved();
   });
   openModal({ title: isEdit ? "Sửa cuộc họp" : "Thêm cuộc họp", body: form, footer: [h("button", { class: "btn", type: "button", onclick: closeModal }, "Huỷ"), save] });

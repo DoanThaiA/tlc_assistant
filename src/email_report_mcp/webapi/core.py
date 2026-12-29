@@ -9,6 +9,7 @@ import secrets
 import time
 from functools import partial, wraps
 from typing import Any, Awaitable, Callable
+from urllib.parse import quote
 
 import anyio
 from starlette.requests import Request
@@ -147,6 +148,12 @@ def _json(data: Any, status: int = 200) -> JSONResponse:
     return JSONResponse(data, status_code=status, headers={"Cache-Control": "no-store"})
 
 
+def attachment(name: str, media_type: str, data: bytes) -> Response:
+    """File tải về, tên có dấu tiếng Việt."""
+    return Response(data, media_type=media_type, headers={
+        **SECURITY_HEADERS, "Cache-Control": "no-store", "Content-Disposition": f"attachment; filename*=UTF-8''{quote(name, safe='')}"})
+
+
 def _err(status: int, code: str, message: str) -> JSONResponse:
     return _json({"error": code, "message": message}, status)
 
@@ -184,6 +191,9 @@ def api(fn: Callable[[Request], Awaitable[Any]] | None = None, *, role: str = "u
         return _json(result)
 
     return wrapper
+
+
+ceo_api = api(role="admin")   # trang riêng của CEO: chỉ tài khoản quản trị
 
 
 async def _body(request: Request) -> dict[str, Any]:

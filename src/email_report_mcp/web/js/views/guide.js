@@ -1,6 +1,6 @@
 /* Hướng dẫn sử dụng. */
 import {
-  $, api, askClose, closeModal, confirmBox, debounce, fail, h, isAdmin, modal, openModal, route, state,
+  $, api, askClose, closeModal, confirmBox, debounce, fail, fileBase64, h, isAdmin, modal, openModal, route, state,
   toast,
 } from "../core.js";
 
@@ -155,10 +155,7 @@ export async function viewGuide(root) {
     async function upload(file) {
       if (file.size > 10 * 1024 * 1024) return toast("Ảnh tối đa 10 MB", true);
       try {
-        const bytes = new Uint8Array(await file.arrayBuffer());
-        let bin = "";
-        for (let i = 0; i < bytes.length; i += 32768) bin += String.fromCharCode(...bytes.subarray(i, i + 32768));
-        const r = await api("POST", "/api/guide/images", { data: btoa(bin) });
+        const r = await api("POST", "/api/guide/images", { data: await fileBase64(file) });
         if (box.isConnected) addBlock(`![Chú thích ảnh](${r.name})`);
       } catch (e) { fail(e); }
     }

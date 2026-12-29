@@ -11,6 +11,7 @@ dependencies = [
     "anthropic>=1",
     "beautifulsoup4>=4.15.0",
     "fastmcp>=4.1.8",
+    "fpdf2>=2.8",
     "olefile>=0.47",
     "openpyxl>=3.1.5",
     "pillow>=13.0.0",

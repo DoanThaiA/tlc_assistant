@@ -239,6 +239,17 @@
 .facts li { margin: 6px 0; }
 .goal-note { margin: 0 0 18px; padding: 11px 15px; border-radius: 10px; background: var(--lamp-soft); }
 .goal-note p { margin: 2px 0 0; white-space: pre-wrap; }
+.point { margin: 8px 0 0; padding: 11px 15px; border-radius: 10px; background: var(--lamp-soft); }
+.point h3 { margin: 0; font-size: 15px; }
+.point p { margin: 4px 0 0; }
+.point .mini-stats { margin: 8px 0 4px; }
+.files { list-style: none; margin: 0 0 8px; padding: 0; }
+.files li + li { margin-top: 6px; }
+.file-row { display: flex; align-items: center; gap: 9px; }
+.file-row > svg { flex: none; }
+.file-name { display: grid; flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.file-text { max-height: 320px; overflow: auto; }
+.attach { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; }
 .mini-stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(135px, 1fr)); gap: 12px 20px; margin: 4px 0 18px; }
 .mini-stats > div { display: grid; gap: 1px; align-content: start; }
 .mini-stats b { font-size: 16.5px; font-weight: 650; }

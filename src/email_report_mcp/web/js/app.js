@@ -26,17 +26,17 @@ import { viewZaloSim } from "./views/zalosim.js";
 import { viewOutbox, viewTasks } from "./views/tasks.js";
 import { viewUsers } from "./views/users.js";
 
-/* id: { label, icon, view, admin: chỉ quản trị viên, demo: chỉ khi chạy demo, full: trang chiếm trọn chiều cao } */
+/* id: { label, icon, view, admin: chỉ quản trị viên, ceo: dữ liệu riêng của CEO (cũng chỉ quản trị viên), demo: chỉ khi chạy demo, full: trang chiếm trọn chiều cao } */
 const PAGES = {
-  home: { label: "Bàn điều hành", icon: "home", view: viewHome },
+  home: { label: "Bàn điều hành", icon: "home", view: viewHome, ceo: true },
   chat: { label: "Trợ lý AI", icon: "spark", view: viewChat, full: true },
-  meetings: { label: "Lịch họp", icon: "calendar", view: viewMeetings },
+  meetings: { label: "Lịch họp", icon: "calendar", view: viewMeetings, ceo: true },
   tasks: { label: "Việc & nhắc việc", icon: "task", view: viewTasks },
-  insights: { label: "Rủi ro & dự báo", icon: "radar", view: viewInsights },
-  customers: { label: "Khách hàng", icon: "building", view: viewCustomers },
-  journal: { label: "Sổ CEO", icon: "note", view: viewJournal },
+  insights: { label: "Rủi ro & dự báo", icon: "radar", view: viewInsights, ceo: true },
+  customers: { label: "Khách hàng", icon: "building", view: viewCustomers, ceo: true },
+  journal: { label: "Sổ CEO", icon: "note", view: viewJournal, ceo: true },
   schedules: { label: "Lịch tự động", icon: "clock", view: viewSchedules },
-  sources: { label: "Kết nối dữ liệu", icon: "plug", view: viewSources },
+  sources: { label: "Kết nối dữ liệu", icon: "plug", view: viewSources, ceo: true },
   scenarios: { label: "Kịch bản demo", icon: "play", view: viewScenarios, demo: true },
   flow: { label: "Cách hoạt động", icon: "refresh", view: viewFlow, demo: true },
   zalosim: { label: "Zalo mô phỏng", icon: "phone", view: viewZaloSim, demo: true, full: true },
@@ -58,7 +58,7 @@ const GROUPS = [
   { label: "Kho dữ liệu", pages: ["pending", "reports", "messages", "replies", "outbox"], fold: true },
   { label: "Cài đặt", pages: ["zalo", "rules", "employees", "users", "overview", "guide"], fold: true },
 ];
-const allowed = (p) => !(p.admin && !isAdmin()) && !(p.demo && !state.me.demo);
+const allowed = (p) => !((p.admin || p.ceo) && !isAdmin()) && !(p.demo && !state.me.demo);
 
 /* ------------------------------------------------------------------ */
 /* Điều hướng                                                          */
@@ -82,7 +82,7 @@ function buildNav() {
 function showPage() {
   let id = (location.hash.match(/^#\/(\w+)/) || [])[1];
   if (id === "imports") id = "overview";   // trang cũ đã gộp; hướng dẫn do admin tự sửa có thể còn liên kết
-  if (!Object.hasOwn(PAGES, id || "") || !allowed(PAGES[id])) id = "home";
+  if (!Object.hasOwn(PAGES, id || "") || !allowed(PAGES[id])) id = allowed(PAGES.home) ? "home" : "tasks";
   const page = PAGES[id];
   hooks.leave.splice(0).forEach((fn) => fn());
   closeModal();          // bấm Back khi hộp thoại đang mở: không để nó nằm lại trên trang khác

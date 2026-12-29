@@ -94,7 +94,8 @@ CHAPTERS: list[dict] = [
                    "Dùng xong trên máy chung thì bấm **Đăng xuất** (góc dưới bên trái)."),
                 table(["Vai trò", "Tên đăng nhập", "Được làm gì"],
                       ["Quản trị viên", "admin", "Dùng mọi chức năng và tạo, khoá, xoá tài khoản người dùng."],
-                      ["Người dùng", "Do quản trị viên cấp", "Dùng mọi chức năng, trừ quản lý tài khoản và sửa hướng dẫn."]),
+                      ["Người dùng", "Do quản trị viên cấp", "Email, tin Zalo, việc, lịch tự động, cấu hình, hỏi trợ lý. Không xem được "
+                       "các trang riêng của CEO, không quản lý tài khoản, không sửa hướng dẫn."]),
                 ul("Phiên đăng nhập thường hết hạn sau 12 giờ, khi đó đăng nhập lại.",
                    "Nhập sai mật khẩu 10 lần trong 10 phút sẽ bị khoá tạm. Đợi khoảng 10 phút rồi thử lại.",
                    "Trên điện thoại: bấm nút ☰ để mở menu."),
@@ -107,7 +108,7 @@ CHAPTERS: list[dict] = [
                    "Người dùng quên mật khẩu: nhờ quản trị viên (admin) đặt lại.",
                    "Quên mật khẩu admin: liên hệ người hỗ trợ kỹ thuật để đặt lại trên máy chủ."),
             ]},
-            {"id": "ban-dieu-hanh", "title": "Bàn điều hành", "blocks": [
+            {"id": "ban-dieu-hanh", "title": "Bàn điều hành", "role": A, "blocks": [
                 p("Trang mở đầu tiên mỗi sáng: việc gì gấp, việc gì chờ bạn quyết, số liệu ra sao."),
                 img("home", "Bàn điều hành"),
                 ul("**Ô hỏi ở đầu trang**: gõ câu hỏi, hoặc bấm một câu gợi ý. **Nghe bản tin** đọc tóm tắt thành tiếng; **In** ra "
@@ -120,16 +121,22 @@ CHAPTERS: list[dict] = [
                    "thích vì sao tăng hay giảm.",
                    "**Nhịp làm việc**: ai chưa nộp báo cáo, việc quá hạn, lịch báo cáo sắp gửi."),
             ]},
-            {"id": "lich-hop", "title": "Lịch họp", "blocks": [
+            {"id": "lich-hop", "title": "Lịch họp", "role": A, "blocks": [
                 p("Lịch họp cả tuần của CEO. Trợ lý báo trùng giờ, chuẩn bị hồ sơ và nhắc trước giờ họp qua Zalo."),
                 img("meetings", "Trang Lịch họp"),
                 ul("**Thêm cuộc họp**: gõ việc cần họp, chọn ngày giờ. Trang gợi ý sẵn các giờ trống và báo ngay nếu trùng.",
-                   "Bấm vào một cuộc họp để xem **hồ sơ**: tình hình khách, việc cần chốt, việc người dự đang giữ.",
+                   "**Cần chốt được gì**: ghi mỗi ý một dòng, nêu rõ tên khách, sản phẩm, số tiền. Trợ lý tìm email, tin Zalo, việc, "
+                   "sổ CEO và số liệu cho từng ý.",
+                   "**Tài liệu**: đính kèm báo giá, hợp đồng, bảng đối chiếu (PDF, Word, Excel, PowerPoint, ảnh; tối đa 10 file, mỗi file "
+                   "12 MB). Ảnh và bản scan chỉ đọc được chữ khi hệ thống đã bật OCR.",
+                   "Bấm vào một cuộc họp để xem **hồ sơ**: dữ liệu cho từng điều cần chốt, tài liệu, tình hình khách, việc người dự đang giữ. "
+                   "Ý nào chưa thấy dữ liệu thì hồ sơ nói rõ.",
+                   "Trong hồ sơ, bấm **Word** hoặc **PDF** để tải về in hay gửi cho người dự. Cuộc họp đã có biên bản thì file tải về là biên bản.",
                    "Họp xong bấm **Ghi biên bản**, dán ghi chú vào. **Lưu và tách thành việc** để trợ lý tạo việc cho từng người, "
                    "bạn xem lại rồi duyệt."),
                 note("Chưa có", "Lịch này chưa nối Google Calendar và chưa tự báo cho người dự."),
             ]},
-            {"id": "rui-ro", "title": "Rủi ro & dự báo", "blocks": [
+            {"id": "rui-ro", "title": "Rủi ro & dự báo", "role": A, "blocks": [
                 img("cash", "Dòng tiền trong trang Rủi ro & dự báo"),
                 ul("**Rủi ro**: những việc sắp vỡ, xếp theo mức nặng, kèm con số và lý do.",
                    "**Dòng tiền**: số dư từng ngày theo các khoản sắp thu, sắp chi. Bỏ dấu tích hoặc đổi ngày một khoản để **thử**; "
@@ -139,7 +146,7 @@ CHAPTERS: list[dict] = [
                 p("Dòng tiền cần nhập **số dư hiện có**, **mức an toàn** và các khoản dự kiến. Có thể nhờ trợ lý đọc từ email kế toán "
                   "rồi duyệt."),
             ]},
-            {"id": "ket-noi", "title": "Kết nối dữ liệu", "blocks": [
+            {"id": "ket-noi", "title": "Kết nối dữ liệu", "role": A, "blocks": [
                 p("Doanh thu, đơn hàng, công nợ, tiền thu lấy từ CRM và phần mềm kế toán. Hệ thống tự đồng bộ 15 phút một lần, chỉ đọc."),
                 ul("**Đồng bộ ngay**: lấy số mới nhất, không cần đợi.",
                    "**Báo cáo lệch với phần mềm**: số nhân viên viết khác số trong CRM, kế toán. Lý do ghi kèm nếu tìm thấy chứng từ. Xem xong bấm **Đã xem**.",
@@ -147,14 +154,14 @@ CHAPTERS: list[dict] = [
                    "**Cơ hội bán hàng**: hợp đồng đang theo, ngày dự kiến chốt, cơ hội đã quá ngày."),
                 note("Bản demo", "CRM và kế toán trong bản demo là phần mềm mô phỏng. Bản thật chưa nối phần mềm nào thì trang này báo chưa nối."),
             ]},
-            {"id": "khach-hang", "title": "Khách hàng", "blocks": [
+            {"id": "khach-hang", "title": "Khách hàng", "role": A, "blocks": [
                 p("Khách nào cần gọi trước: nợ quá hạn, vượt hạn mức, có khiếu nại, hoặc im lặng quá lâu."),
                 img("customers", "Trang Khách hàng"),
                 ul("Màu đỏ là **Cần xử lý**, vàng là **Cần để ý**, xanh là **Ổn**. Lý do ghi ngay bên cạnh.",
                    "Ô **Tên hay gọi trong email, Zalo** giúp trợ lý gom đúng thư và tin nhắn về khách đó. Viết đúng chữ hoa.",
                    "Bấm một khách để xem mọi trao đổi, việc đang mở, giao việc hoặc đặt lịch gặp."),
             ]},
-            {"id": "so-ceo", "title": "Sổ CEO", "blocks": [
+            {"id": "so-ceo", "title": "Sổ CEO", "role": A, "blocks": [
                 ul("**Quyết định**: ghi vì sao và mong đợi gì. Tới ngày nhìn lại, trợ lý nhắc bạn chấm kết quả.",
                    "**Ghi chú**: ý tưởng, điều cần nhớ.",
                    "**Dặn trợ lý**: điều trợ lý phải luôn làm theo, ví dụ “khoản chi trên 200 triệu phải kèm hai phương án”.",
@@ -329,8 +336,9 @@ CHAPTERS: list[dict] = [
                    "**Tạm khoá**: bỏ dấu tích ở cột Trạng thái. Người đó bị đăng xuất ngay và không vào lại được cho "
                    "đến khi mở khoá.",
                    "**Nghỉ việc**: bấm **Xoá**. Không ảnh hưởng dữ liệu email, Zalo."),
-                note("Quyền của người dùng", "Người dùng xem, sửa, xoá được mọi dữ liệu và cấu hình như admin, chỉ không vào được "
-                     "trang Tài khoản và không sửa được hướng dẫn. Chỉ cấp tài khoản cho người tin cậy.", "warn"),
+                note("Quyền của người dùng", "Người dùng không vào được Bàn điều hành, Lịch họp, Rủi ro & dự báo, Khách hàng, Sổ CEO, "
+                     "Kết nối dữ liệu, và trợ lý cũng không đưa các dữ liệu này cho họ. Họ vẫn xem, sửa, xoá được email, tin Zalo, "
+                     "việc, hàng đợi gửi, lịch sử trả lời và cấu hình. CEO dùng tài khoản **admin**. Chỉ cấp tài khoản cho người tin cậy.", "warn"),
             ]},
         ],
     },
@@ -377,7 +385,9 @@ CHAPTERS: list[dict] = [
                    "Đọc lại, sửa nội dung ngay trên thẻ nếu cần.",
                    "Bấm **Duyệt** để làm, **Bỏ qua** để thôi. Có nhiều thẻ thì có nút duyệt tất cả."),
                 ul("Nhắn tiếp câu khác khi chưa duyệt thì thẻ cũ tự huỷ.",
-                   "Email trợ lý chỉ soạn, không tự gửi: bấm **Sao chép** rồi gửi từ Gmail."),
+                   "Email trợ lý chỉ soạn, không tự gửi: bấm **Sao chép** rồi gửi từ Gmail.",
+                   "Thông báo, công văn, quyết định trợ lý soạn: sửa ngay trong khung rồi bấm **Word** hoặc **PDF** để tải về. "
+                   "Câu trả lời dài cũng có hai nút này."),
             ]},
             {"id": "luon-chay", "title": "Giữ cho phần Zalo luôn chạy", "blocks": [
                 p("Trang web, nhắc việc và lịch tự động chạy trên máy chủ, không cần mở máy nào. Riêng việc đọc và gửi tin "

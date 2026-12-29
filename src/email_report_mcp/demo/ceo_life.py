@@ -2,11 +2,15 @@
 
 from __future__ import annotations
 
+import base64
+import io
 from datetime import timedelta
 
+from openpyxl import Workbook
+
 from .. import clock, metrics, tasks
-from ..ceo import cash, customers, journal, meetings
-from . import company as co
+from ..ceo import cash, customers, files, journal, meetings
+from . import company as co, more
 from .timeline import Timeline
 
 TR, TY = 1e6, 1e9
@@ -63,6 +67,23 @@ def _customers(t: Timeline) -> None:
         customers.save(r | {"finance_day": t.work_day(-1).isoformat()} if "monthly_sales" in r else r)
 
 
+def debt_sheet(t: Timeline) -> bytes:
+    """Bảng đối chiếu công nợ NPP Thành Công, tổng khớp số nợ quá hạn trong story.py (1,27 tỷ)."""
+    book = Workbook()
+    owed, plan = book.active, book.create_sheet("Lịch trả đề xuất")
+    owed.title = "Đối chiếu"
+    for r in [("Hoá đơn", "Số tiền (đồng)", "Quá hạn (ngày)"), ("Đơn đèn trang trí", 520_000_000, 63), ("Đơn tuýp LED", 410_000_000, 48),
+              ("Đơn downlight", 340_000_000, 35), ("Tổng NPP Thành Công còn nợ", 1_270_000_000, "")]:
+        owed.append(r)
+    for r in [("Đợt", "Ngày trả", "Số tiền (đồng)", "Ghi chú"), ("Lịch trả đợt 1", t.dm(2), 400_000_000, "Hứa miệng, chưa có văn bản"),
+              ("Lịch trả đợt 2", t.dm(12), 435_000_000, "Chưa ký"), ("Lịch trả đợt 3", t.dm(22), 435_000_000, "Chưa ký"),
+              ("Điều kiện khách xin: vẫn giao hàng đơn 180 triệu đang chờ, chưa đồng ý trả tiền trước",)]:
+        plan.append(r)
+    out = io.BytesIO()
+    book.save(out)
+    return out.getvalue()
+
+
 def _meetings(t: Timeline) -> None:
     people = lambda *keys: [co.PEOPLE[k][0] for k in keys]  # noqa: E731
     room = "Phòng họp tầng 3"
@@ -83,7 +104,9 @@ def _meetings(t: Timeline) -> None:
     ]
     for day, hm, minutes, title, place, who, goal in rows:
         with clock.at(t.at(-3, "15:00")):
-            meetings.save({"title": title, "start_at": t.due(day, hm).isoformat(), "minutes": minutes, "place": place, "attendees": who, "goal": goal}, co.CEO)
+            m = meetings.save({"title": title, "start_at": t.due(day, hm).isoformat(), "minutes": minutes, "place": place, "attendees": who, "goal": goal}, co.CEO)
+            if "Thành Công" in title:
+                files.add(m["id"], {"name": "Doi-chieu-cong-no-Thanh-Cong.xlsx", "data": base64.b64encode(debt_sheet(t)).decode()}, co.CEO)
     past = [
         (-5, "08:30", 90, "Họp giao ban", people("dung", "ha", "long", "mai", "thang", "huy", "lananh"),
          "- Miền Trung giảm vì Hoàng Quang tăng chiết khấu: Dũng gửi phân tích trong tuần.\n- SunEye 22W: Huy kiểm tra lô L2211, có kết luận trước thứ Sáu.\n"
@@ -189,5 +212,6 @@ def fill(t: Timeline, subjects: dict[str, int]) -> None:
     _customers(t)
     _work(t)
     _meetings(t)
+    more.fill_meetings(t)
     _journal(t)
     _cash(t, next((i for s, i in subjects.items() if "Kế hoạch dòng tiền" in s), None))

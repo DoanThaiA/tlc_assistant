@@ -47,12 +47,20 @@ Các hội thoại Zalo đang theo dõi: {conversations}.
 Tuần làm việc: {work_days}. Múi giờ {timezone}.{memory}"""
 
 
-def build() -> str:
-    told = journal.memory()
+STAFF = """
+
+NGƯỜI HỎI LÀ NHÂN VIÊN, KHÔNG PHẢI CEO
+- Không có công cụ xem lịch họp, sổ CEO, hồ sơ khách hàng, dòng tiền, rủi ro, CRM và kế toán. Được hỏi tới thì nói đây là dữ liệu riêng của CEO, \
+không tìm cách lấy từ nguồn khác."""
+
+
+def build(private: bool) -> str:
+    """private=False: tài khoản thường, không kèm lời CEO dặn trong sổ."""
+    told = journal.memory() if private else []
     return SYSTEM.format(company=settings.company, timezone=settings.timezone.key,
                          conversations="; ".join(c["name"] for c in zalo.list_conversations(True)) or "chưa khai báo",
                          work_days=", ".join(tasks.WEEKDAYS[d - 1] for d in settings.work_days),
-                         memory="\n\nCEO ĐÃ DẶN, luôn làm theo (trừ khi trái phần AN TOÀN):\n" + "\n".join(f"- {x}" for x in told) if told else "")
+                         memory="\n\nCEO ĐÃ DẶN, luôn làm theo (trừ khi trái phần AN TOÀN):\n" + "\n".join(f"- {x}" for x in told) if told else "") + ("" if private else STAFF)
 
 
 def context_line(actor: str) -> str:

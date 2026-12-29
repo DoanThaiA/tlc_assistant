@@ -1,4 +1,4 @@
-"""Lịch họp, sổ CEO, khách hàng, dòng tiền, rủi ro và dự báo."""
+"""Lịch họp, sổ CEO, khách hàng, dòng tiền, rủi ro và dự báo: riêng của CEO, tài khoản thường nhận 403."""
 
 from __future__ import annotations
 
@@ -6,9 +6,11 @@ from typing import Any
 
 from starlette.requests import Request
 
-from ..ceo import cash, customers, insights, journal, meetings
+from .. import export
+from ..assistant import dossier
+from ..ceo import cash, customers, files, insights, journal, meetings
 from ..config import settings
-from .core import NotFound, _actor, _body, _flag, _int, _json, _q, _run, api
+from .core import NotFound, _actor, _body, _flag, _int, _json, _q, _run, attachment, ceo_api
 
 
 def _id(request: Request) -> int:
@@ -16,7 +18,7 @@ def _id(request: Request) -> int:
 
 
 def _remove(fn: Any, what: str) -> Any:
-    @api
+    @ceo_api
     async def handler(request: Request) -> Any:
         if not await _run(fn, _id(request)):
             raise NotFound(f"Không tìm thấy {what}")
@@ -32,77 +34,105 @@ async def _found(fn: Any, request: Request, what: str) -> dict:
 
 
 # --- Lịch họp -------------------------------------------------------------------------------------------------------------
-@api
+@ceo_api
 async def meetings_list(request: Request) -> Any:
     args = [_q(request, k) for k in ("from", "to", "status", "q")]
     rows = await _run(meetings.listing, *args)
     return {"meetings": rows, "no_minutes": await _run(meetings.without_minutes), "statuses": meetings.STATUSES, "holidays": settings.holidays}
 
 
-@api
+@ceo_api
 async def meeting_create(request: Request) -> Any:
     return _json(await _run(meetings.save, await _body(request), _actor(request)), 201)
 
 
-@api
+@ceo_api
 async def meeting_get(request: Request) -> Any:
     return await _found(meetings.get, request, "cuộc họp")
 
 
-@api
+@ceo_api
 async def meeting_update(request: Request) -> Any:
     await _found(meetings.get, request, "cuộc họp")
     return await _run(meetings.save, await _body(request), _actor(request), _id(request))
 
 
-@api
+@ceo_api
 async def meeting_prep(request: Request) -> Any:
     await _found(meetings.get, request, "cuộc họp")
     return await _run(meetings.prep, _id(request))
 
 
-@api
+@ceo_api
 async def meeting_minutes(request: Request) -> Any:
     await _found(meetings.get, request, "cuộc họp")
     return await _run(meetings.finish, _id(request), (await _body(request)).get("note"))
 
 
-@api
+@ceo_api
 async def meeting_slots(request: Request) -> Any:
     return {"slots": await _run(meetings.free_slots, _int(request, "days", 5), _int(request, "minutes", 60), _q(request, "start"))}
 
 
+@ceo_api
+async def meeting_file_add(request: Request) -> Any:
+    await _found(meetings.get, request, "cuộc họp")
+    return _json(await _run(files.add, _id(request), await _body(request), _actor(request)), 201)
+
+
+@ceo_api
+async def meeting_file_get(request: Request) -> Any:
+    return await _found(files.get, request, "tài liệu")
+
+
+@ceo_api
+async def meeting_file_download(request: Request) -> Any:
+    found = await _run(files.content, _id(request))
+    if not found:
+        raise NotFound("Không tìm thấy tài liệu")
+    # Luôn tải về, không cho trình duyệt mở tại chỗ: file do người ngoài soạn có thể chứa mã
+    return attachment(found[0], "application/octet-stream", found[1])
+
+
+@ceo_api
+async def meeting_export(request: Request) -> Any:
+    """Hồ sơ họp (hoặc biên bản, nếu đã họp) thành Word / PDF."""
+    await _found(meetings.get, request, "cuộc họp")
+    title, text = await _run(dossier.export, _id(request))
+    return attachment(*await _run(export.render, _q(request, "format") or "docx", title, text))
+
+
 # --- Sổ CEO ----------------------------------------------------------------------------------------------------------------
-@api
+@ceo_api
 async def journal_list(request: Request) -> Any:
     res = await _run(journal.listing, _q(request, "kind"), _q(request, "q"), None, None, _flag(request, "due"))
     return res | {"kinds": journal.KINDS, "ratings": journal.RATINGS}
 
 
-@api
+@ceo_api
 async def journal_create(request: Request) -> Any:
     return _json(await _run(journal.save, await _body(request), _actor(request)), 201)
 
 
-@api
+@ceo_api
 async def journal_get(request: Request) -> Any:
     return await _found(journal.get, request, "mục trong sổ")
 
 
-@api
+@ceo_api
 async def journal_update(request: Request) -> Any:
     await _found(journal.get, request, "mục trong sổ")
     return await _run(journal.save, await _body(request), _actor(request), _id(request))
 
 
 # --- Khách hàng --------------------------------------------------------------------------------------------------------------
-@api
+@ceo_api
 async def customers_list(request: Request) -> Any:
     quiet = customers.QUIET_DAYS if _flag(request, "quiet") else None
     return await _run(customers.listing, _q(request, "kind"), _q(request, "level"), _q(request, "q"), quiet) | {"levels": customers.LEVELS}
 
 
-@api
+@ceo_api
 async def customer_create(request: Request) -> Any:
     data = await _body(request)
     if await _run(customers.exists, data.get("name")):
@@ -110,50 +140,50 @@ async def customer_create(request: Request) -> Any:
     return _json(await _run(customers.save, data), 201)
 
 
-@api
+@ceo_api
 async def customer_get(request: Request) -> Any:
     await _found(customers.find, request, "khách hàng")
     return await _run(customers.profile, _id(request))
 
 
-@api
+@ceo_api
 async def customer_update(request: Request) -> Any:
     await _found(customers.find, request, "khách hàng")
     return await _run(customers.save, await _body(request), _id(request))
 
 
 # --- Dòng tiền ----------------------------------------------------------------------------------------------------------------
-@api
+@ceo_api
 async def cash_get(request: Request) -> Any:
     return {"position": await _run(cash.position), "forecast": await _run(cash.forecast, _int(request, "days", 28)),
             "items": await _run(cash.items)}
 
 
-@api
+@ceo_api
 async def cash_try(request: Request) -> Any:
     """Thử giả định: chỉ tính, không lưu."""
     data = await _body(request)
     return await _run(cash.forecast, int(data.get("days") or 28), data.get("changes") or [])
 
 
-@api
+@ceo_api
 async def cash_position(request: Request) -> Any:
     data = await _body(request)
     return await _run(cash.set_position, data.get("amount"), data.get("day"), data.get("safe"))
 
 
-@api
+@ceo_api
 async def cash_item_create(request: Request) -> Any:
     return _json(await _run(cash.save, await _body(request)), 201)
 
 
-@api
+@ceo_api
 async def cash_item_update(request: Request) -> Any:
     return await _run(cash.save, await _body(request), _id(request))
 
 
 # --- Rủi ro, dự báo, tải việc ----------------------------------------------------------------------------------------------------
-@api
+@ceo_api
 async def insights_get(_: Request) -> Any:
     return {"risks": await _run(insights.risks), "month": await _run(insights.forecast), "workload": await _run(insights.workload)}
 
@@ -166,7 +196,12 @@ ROUTES = [
     ("PUT", "/api/meetings/{id:int}", meeting_update),
     ("DELETE", "/api/meetings/{id:int}", _remove(meetings.remove, "cuộc họp")),
     ("GET", "/api/meetings/{id:int}/prep", meeting_prep),
+    ("GET", "/api/meetings/{id:int}/export", meeting_export),
     ("PUT", "/api/meetings/{id:int}/minutes", meeting_minutes),
+    ("POST", "/api/meetings/{id:int}/files", meeting_file_add),
+    ("GET", "/api/meetings/files/{id:int}", meeting_file_get),
+    ("GET", "/api/meetings/files/{id:int}/download", meeting_file_download),
+    ("DELETE", "/api/meetings/files/{id:int}", _remove(files.remove, "tài liệu")),
     ("GET", "/api/journal", journal_list),
     ("POST", "/api/journal", journal_create),
     ("GET", "/api/journal/{id:int}", journal_get),

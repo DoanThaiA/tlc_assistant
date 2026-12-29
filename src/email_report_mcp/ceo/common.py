@@ -48,6 +48,25 @@ CREATE TABLE IF NOT EXISTS ceo_meetings (
 );
 CREATE INDEX IF NOT EXISTS idx_ceo_meetings_start ON ceo_meetings(status, start_at);
 
+-- Tài liệu đính kèm cuộc họp: giữ file gốc để mở lại, chữ đọc được để tìm và để trợ lý đọc (files.py)
+CREATE TABLE IF NOT EXISTS ceo_meeting_files (
+    id             INTEGER PRIMARY KEY,
+    meeting_id     INTEGER NOT NULL REFERENCES ceo_meetings(id) ON DELETE CASCADE,
+    name           TEXT NOT NULL,
+    mime_type      TEXT,
+    size           INTEGER NOT NULL,
+    data           BLOB NOT NULL,
+    status         TEXT NOT NULL,                 -- xem attachments.STATUS_LABEL
+    text           TEXT,
+    note           TEXT,                          -- vì sao chưa đọc được
+    tries          INTEGER NOT NULL DEFAULT 0,    -- OCR
+    next_try_at    TEXT,
+    created_by     TEXT,
+    created_at     TEXT NOT NULL,
+    updated_at     TEXT NOT NULL,
+    UNIQUE(meeting_id, name)
+);
+
 CREATE TABLE IF NOT EXISTS ceo_journal (
     id               INTEGER PRIMARY KEY,
     kind             TEXT NOT NULL,               -- decision | note | remember

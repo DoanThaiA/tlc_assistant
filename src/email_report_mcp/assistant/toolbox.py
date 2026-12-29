@@ -23,14 +23,14 @@ from .. import db, metrics, schedules, tasks, zalo
 log = logging.getLogger("email_report_mcp.assistant")
 
 MAX_RESULT_CHARS = 60_000
-PRIVATE = "Phần này chỉ xem được trên trang web hoặc trong chat riêng với CEO, không đưa vào nhóm."
+PRIVATE = "Phần này là dữ liệu riêng của CEO: chỉ xem được bằng tài khoản quản trị trên trang web hoặc trong chat riêng với CEO."
 
 
 @dataclass
 class Context:
     actor: str                        # tên người ra lệnh
     reply_id: int | None = None       # lệnh nhắn qua Zalo: quyền xét theo người gửi câu hỏi này (None = trang web)
-    private: bool = True              # câu trả lời chỉ CEO đọc (trang web, chat riêng); False = sẽ hiện trong nhóm
+    private: bool = True              # câu trả lời chỉ CEO đọc (tài khoản quản trị, chat riêng); False = nhóm Zalo, tài khoản thường
 
 
 @dataclass

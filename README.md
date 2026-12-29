@@ -24,8 +24,8 @@ Bấm đúp `demo.cmd` (Windows), hoặc:
 uv run email-report-mcp demo --open
 ```
 
-Mở http://127.0.0.1:8765. Lần đầu chương trình tạo một công ty mẫu: 15 nhân viên, 75 ngày email và số liệu, 7 hội thoại
-Zalo, 25 khách hàng và nhà cung cấp, việc, lịch họp, dòng tiền, ca Hotline, lịch báo cáo. Dữ liệu nằm riêng ở `data/demo.db`, không đụng dữ liệu thật; không cần đăng nhập và chỉ
+Mở http://127.0.0.1:8765. Lần đầu chương trình tạo một công ty mẫu: 15 nhân viên, 75 ngày email và số liệu, gần 150 tin
+Zalo trong 7 hội thoại, 25 khách hàng và nhà cung cấp, việc, lịch họp kèm tài liệu, dòng tiền, ca Hotline, lịch báo cáo. Chạy đủ mọi trang khi chưa nối Claude hay CRM. Dữ liệu nằm riêng ở `data/demo.db`, không đụng dữ liệu thật; không cần đăng nhập và chỉ
 mở được từ chính máy này. Không có tin nào được gửi ra ngoài: Zalo trong bản demo là màn hình mô phỏng.
 
 - Trang **Kịch bản demo** có sẵn 13 cảnh, bấm là chạy. Trang **Cách hoạt động** có sơ đồ và câu trả lời cho những điều người xem hay hỏi.

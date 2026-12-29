@@ -9,7 +9,7 @@ from datetime import datetime, timedelta
 from typing import Any
 
 from .. import clock, metrics
-from ..ceo import cash, customers, insights, journal, meetings
+from ..ceo import cash, customers, files, insights, journal, meetings
 from ..db import connect
 from ..zalo import parse_dt
 from .toolbox import _obj, _OPT, _STR, _TASK_ITEM, _create_tasks, _when, Context, Result, Tool
@@ -42,7 +42,9 @@ def _free(a: dict, _: Context) -> Result:
 
 
 def _prep(a: dict, _: Context) -> Result:
-    return Result(meetings.prep(a["meeting_id"]))
+    p = meetings.prep(a["meeting_id"])
+    p["meeting"].pop("files")
+    return Result(p | {"files": files.with_text(a["meeting_id"])})
 
 
 def _save_meeting(a: dict, ctx: Context) -> Result:
@@ -209,9 +211,14 @@ TOOLS = [
          _obj([], days={"type": ["integer", "null"], "minimum": 1, "maximum": 20, "description": "số ngày làm việc cần xem"},
               minutes={"type": ["integer", "null"], "minimum": 15, "maximum": 480}, date_from=_DAY),
          lambda a: "Tìm giờ trống", _free, private=True),
-    Tool("prepare_meeting", "Hồ sơ trước một cuộc họp: khách và tiền nong, diễn biến mới, việc người dự đang nợ, điều CEO phải chốt, biên "
-         "bản lần trước. Từ kết quả này hãy viết bản chuẩn bị đọc trong một phút: mục tiêu, 3 điều phải biết, câu nên hỏi, điều cần chốt.",
+    Tool("prepare_meeting", "Hồ sơ trước một cuộc họp: points = dữ liệu tìm theo từng điều cần chốt (chỉ khớp từ khoá, mục trống thì tự tìm thêm bằng "
+         "search_reports, search_zalo với từ khác), files = tài liệu đính kèm, khách và tiền nong, việc người dự đang nợ, biên bản lần trước. Từ kết quả "
+         "này viết bản chuẩn bị đọc trong một phút: với từng điều cần chốt nêu khuyến nghị, con số, nguồn, điều còn thiếu; rồi câu nên hỏi. Chỗ tài liệu "
+         "khác email hoặc số phần mềm thì nêu rõ.",
          _obj(["meeting_id"], meeting_id={"type": "integer"}), lambda a: f"Chuẩn bị cuộc họp #{a.get('meeting_id')}", _prep, private=True),
+    Tool("read_meeting_file", "Đọc tiếp một tài liệu đính kèm cuộc họp khi prepare_meeting trả next_offset.",
+         _obj(["file_id"], file_id={"type": "integer"}, offset={"type": ["integer", "null"], "minimum": 0}),
+         lambda a: "Đọc tài liệu cuộc họp", lambda a, _: Result(files.read(a["file_id"], a.get("offset") or 0)), private=True),
     Tool("get_ceo_journal", "Sổ CEO: quyết định đã đưa ra (lý do, kỳ vọng, ngày nhìn lại, kết quả thật), ghi chú, điều trợ lý phải nhớ. "
          "Gọi khi hỏi 'tôi đã quyết gì', trước khi khuyên một việc từng quyết, hoặc due_review=true để xem quyết định tới lúc nhìn lại.",
          _obj([], kind={"type": ["string", "null"], "enum": [*journal.KINDS, None]}, q=_OPT, date_from=_DAY, date_to=_DAY, due_review=_BOOL),

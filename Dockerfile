@@ -16,6 +16,9 @@ RUN uv sync --frozen --no-dev --no-install-project
 COPY src ./src
 RUN uv sync --frozen --no-dev
 
+# Phông chữ có tiếng Việt để xuất PDF (cùng kích thước chữ với Times New Roman)
+RUN apt-get update && apt-get install -y --no-install-recommends fonts-liberation && rm -rf /var/lib/apt/lists/*
+
 RUN useradd --uid 1000 --create-home app && mkdir -p /app/data && chown app:app /app/data
 USER app
 

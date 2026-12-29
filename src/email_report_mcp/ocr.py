@@ -283,7 +283,7 @@ def process_one() -> bool:
     if not enabled() or _paused_until > time.time() or usage_today() >= settings.ocr_daily_limit:
         return False
     try:
-        return _process_report() or _process_zalo()
+        return _process_report() or _process_zalo() or _process_meeting()
     except QuotaError as e:
         log.warning("OCR tạm dừng 1 giờ: %s", e)
         _paused_until = time.time() + 3600
@@ -342,6 +342,35 @@ def _process_zalo() -> bool:
                              (tries, _retry_at(tries), msg[:300], row["id"]))
         return True
     _finish_zalo(row["id"], text)
+    return True
+
+
+def _process_meeting() -> bool:
+    """Ảnh, PDF scan đính kèm cuộc họp (ceo/files.py). File gốc giữ lại nên không cần hàng đợi riêng."""
+    from .attachments import _clean
+
+    with db.connect() as conn:
+        row = conn.execute("SELECT id, name, mime_type, data, tries, text FROM ceo_meeting_files WHERE status='ocr_pending' AND next_try_at <= ? "
+                           "ORDER BY id LIMIT 1", (_now().isoformat(timespec="seconds"),)).fetchone()
+    if not row:
+        return False
+    tries, text = row["tries"] + 1, row["text"] or ""
+    try:
+        read, note = ocr_file(row["name"], row["mime_type"], bytes(row["data"]))
+    except QuotaError:
+        raise
+    except Exception as e:  # noqa: BLE001
+        note = f"OCR lỗi: {str(e) or e.__class__.__name__}"[:200]
+        if tries < MAX_TRIES:
+            values = ("ocr_pending", row["text"], note, _retry_at(tries))
+        else:
+            log.warning("OCR %s thất bại sau %s lần: %s", row["name"], tries, note)
+            values = ("ok" if text else "error", row["text"], note, None)
+    else:
+        text = max(_clean(read or ""), text, key=len)
+        values = ("ok" if text else "no_text", text or None, note or (None if text else "OCR không tìm thấy chữ"), None)
+    with db.connect() as conn:
+        conn.execute("UPDATE ceo_meeting_files SET status=?, text=?, note=?, next_try_at=?, tries=? WHERE id=?", (*values, tries, row["id"]))
     return True
 
 
