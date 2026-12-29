@@ -150,6 +150,16 @@ def reminder_cases() -> None:
     c = tasks.cycle_summary()["tasks"]
     check(c["counts"]["overdue"] == 40 and len(c["overdue"]) == 15, "đếm đủ 40 việc quá hạn dù chỉ liệt kê 15")
 
+    fresh(at(28, 9))
+    with db.connect() as conn:
+        conn.execute("UPDATE zalo_conversations SET notify=0 WHERE kind='direct'")
+    check(tasks.ceo_conversation() is None, "chưa có chat riêng của CEO")
+    group = "Ban Lãnh Đạo"
+    tid = tasks.save_tasks([{"type": "nhac_hen", "title": "Nhắc nhóm họp", "due_at": at(28, 15).isoformat(), "remind_in": group,
+                             "source": "admin"}])["created"][0]["id"]
+    where = [s for s in ("mine", "given", "waiting") if tid in [t["id"] for t in tasks.list_tasks(scope=s)["tasks"]]]
+    check(where == ["given"], f"chưa có chat riêng của CEO: lời nhắc vào nhóm vẫn nằm ở Việc đã giao {where}")
+
 
 def assistant_job_cases() -> None:
     print("Việc giao cho trợ lý")

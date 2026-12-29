@@ -11,7 +11,7 @@ from typing import Any
 
 from .. import db, zalo
 from ..db import connect, nfc, norm
-from .people import _can_notify, _conv_row, commanders, is_commander, resolve_people
+from .people import _can_notify, _conv_row, ceo_conversation, commanders, is_commander, resolve_people
 from .policy import _iso, _now, ACTIVE, policy, PRIORITIES, SOURCES, STATUSES, task_rules, TYPES
 from .reminders import plan_reminders
 from .rows import _event, _get, _outbox_out, _OUTBOX_SELECT, _squash, _task_out, _TASK_SELECT
@@ -292,6 +292,19 @@ def delete_task(task_id: int) -> bool:
         return conn.execute("DELETE FROM work_tasks WHERE id=?", (task_id,)).rowcount > 0
 
 
+# Nhóm việc trên trang web, mỗi việc thuộc đúng một nhóm. Nhắc hẹn không ghi nơi nhắc thì tin nhắc về chat riêng với CEO
+# (scheduler._remind_target), nên là việc của CEO; nhắc trong nhóm khác là việc CEO nhờ.
+_MINE = "(t.type='sep_can_lam' OR (t.type='nhac_hen' AND (t.remind_conversation_id IS NULL OR t.remind_conversation_id IS ?)))"
+SCOPES = {"mine": _MINE, "given": f"(t.type<>'cho_phan_hoi' AND NOT {_MINE})", "waiting": "t.type='cho_phan_hoi'"}
+
+
+def scope_where(scope: str, conn: sqlite3.Connection) -> tuple[str, list[Any]]:
+    if scope not in SCOPES:
+        raise ValueError("scope: " + " | ".join(SCOPES))
+    sql = SCOPES[scope]
+    return sql, [(ceo_conversation(conn) or {}).get("id")] * sql.count("?")
+
+
 def _where(status: str | None, type_: str | None, assignee: str | None, conversation: str | None,
            conversation_id: int | None, q: str | None, due_from: str | None, due_to: str | None,
            needs_confirm: bool | None, source: str | None, now: datetime) -> tuple[str, list[Any]]:
@@ -346,13 +359,17 @@ def _where(status: str | None, type_: str | None, assignee: str | None, conversa
 def list_tasks(status: str | None = "active", type_: str | None = None, assignee: str | None = None,
                conversation: str | None = None, q: str | None = None, due_from: str | None = None,
                due_to: str | None = None, needs_confirm: bool | None = None, source: str | None = None,
-               limit: int = 50, offset: int = 0, conversation_id: int | None = None, brief: bool = True) -> dict:
+               limit: int = 50, offset: int = 0, conversation_id: int | None = None, brief: bool = True,
+               scope: str | None = None) -> dict:
     now = _now()
     w, params = _where(status, type_, assignee, conversation, conversation_id, q, due_from, due_to, needs_confirm,
                        source, now)
     order = (" ORDER BY t.done_at DESC, t.id DESC" if status in ("done", "cancelled")
              else " ORDER BY t.due_at IS NULL, t.due_at, t.priority='high' DESC, t.id DESC")
     with connect() as conn:
+        if scope:
+            sql, more = scope_where(scope, conn)
+            w, params = (w + " AND " if w else " WHERE ") + sql, params + more
         total = conn.execute("SELECT COUNT(*) FROM work_tasks t LEFT JOIN zalo_conversations c ON c.id=t.conversation_id "
                              "LEFT JOIN zalo_conversations rc ON rc.id=t.remind_conversation_id" + w,
                              params).fetchone()[0]

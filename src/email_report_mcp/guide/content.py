@@ -166,8 +166,7 @@ CHAPTERS: list[dict] = [
                    "**Ghi chú**: ý tưởng, điều cần nhớ.",
                    "**Dặn trợ lý**: điều trợ lý phải luôn làm theo, ví dụ “khoản chi trên 200 triệu phải kèm hai phương án”.",
                    "Việc chờ quyết mà bạn duyệt qua trợ lý được tự ghi vào sổ."),
-                note("Ai xem được", "Mọi tài khoản đăng nhập trang web đều mở được Sổ CEO, Khách hàng và Dòng tiền. Chỉ cấp tài khoản "
-                     "cho người được phép xem.", "warn"),
+                note("Ai xem được", "Chỉ tài khoản **admin** mở được Sổ CEO, Khách hàng và Dòng tiền."),
             ]},
             {"id": "tinh-trang", "title": "Tình trạng dữ liệu", "blocks": [
                 p("Trang [Tình trạng dữ liệu](#/overview) cho biết dữ liệu có vào đều không."),
@@ -275,7 +274,13 @@ CHAPTERS: list[dict] = [
                       ["Chờ phản hồi", "“Chờ Infoplus gửi lại hợp đồng”", "Giám đốc"],
                       ["Trợ lý làm", "“17h tổng hợp doanh số tuần gửi anh”", "Tới giờ trợ lý tự làm rồi gửi kết quả"],
                       ["Nhắc hẹn", "“Nhắc BLĐ họp giao ban 9h sáng mai”", "Hội thoại được chỉ định, trước 15 phút"]),
-                ul("Các ô số ở đầu trang: bấm để lọc nhanh việc đang mở, quá hạn, cần xác nhận, đã xong.",
+                table(["Mục ở đầu trang", "Gồm"],
+                      ["Việc của tôi", "Việc chờ CEO duyệt, quyết và lịch hẹn nhắc CEO. Mở sẵn khi vào bằng tài khoản **admin**; tài khoản "
+                       "khác thấy tên là **Việc của CEO**"],
+                      ["Việc đã giao", "Việc giao cho nhân viên, cho trợ lý, và lời nhắc gửi vào nhóm"],
+                      ["Chờ phản hồi", "Đang chờ khách, đối tác, ngân hàng trả lời"],
+                      ["Tất cả", "Mọi việc"]),
+                ul("Các ô số bên dưới đếm theo mục đang mở: bấm để lọc nhanh việc đang mở, quá hạn, cần xác nhận, đã xong.",
                    "**Cần xác nhận**: trợ lý chưa chắc người làm hoặc hạn — chưa nhắc. Bấm **Sửa** để bổ sung.",
                    "Bấm một dòng để xem chi tiết: tin gốc, các lần đã nhắc, tin đã gửi lên Zalo.",
                    "**Xong** / **Huỷ việc** / **Mở lại** ngay trên trang, hoặc giám đốc nhắn trợ lý “xong #12”, "

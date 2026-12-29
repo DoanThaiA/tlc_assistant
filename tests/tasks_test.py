@@ -330,6 +330,20 @@ async def run() -> None:
         lst = api("GET", "/api/tasks?status=all")
         check(lst["total"] == 5 and "stats" in lst and "overdue" in lst["stats"], "danh sách + thống kê việc")
         check(api("DELETE", f"/api/tasks/{cr['id']}")["deleted"] == 1, "xoá việc")
+        ids = {k: api("POST", "/api/tasks", {"title": f"Thử nhóm việc {k}", "due_at": iso(at_d(9, days=3)), **v})["id"] for k, v in {
+            "quyet": {"type": "sep_can_lam"}, "hen": {"type": "nhac_hen"},
+            "hen_nhom": {"type": "nhac_hen", "remind_in": "Trợ lý CEO TLC"}, "hen_ceo": {"type": "nhac_hen", "remind_in": "Doãn Quốc Thái"},
+            "giao": {"type": "giao_viec"}, "cho": {"type": "cho_phan_hoi"}, "tro_ly": {"type": "tro_ly_lam"}}.items()}
+        got = {s: api("GET", f"/api/tasks?status=all&limit=200&scope={s}") for s in ("mine", "given", "waiting")}
+        names = {s: {k for k, i in ids.items() if i in {t["id"] for t in r["tasks"]}} for s, r in got.items()}
+        check(names == {"mine": {"quyet", "hen", "hen_ceo"}, "given": {"hen_nhom", "giao", "tro_ly"}, "waiting": {"cho"}},
+              f"nhóm việc: của CEO, đã giao, chờ phản hồi {names}")
+        check(sum(r["total"] for r in got.values()) == api("GET", "/api/tasks?status=all")["total"], "mỗi việc thuộc đúng một nhóm")
+        act = {s: api("GET", f"/api/tasks?scope={s}") for s in got}
+        check(all(r["stats"]["active"] == r["total"] == r["stats"]["by_scope"][s] for s, r in act.items()), "ô số đếm theo nhóm đang mở")
+        check(api("GET", "/api/tasks?scope=la", ok=False)["_status"] == 400, "nhóm lạ -> 400")
+        for i in ids.values():
+            api("DELETE", f"/api/tasks/{i}")
         st = api("GET", "/api/tasks/settings")
         check(st["ceo_conversation"] == "Doãn Quốc Thái" and "giao_viec" in st["types"], "cài đặt nhắc việc")
 

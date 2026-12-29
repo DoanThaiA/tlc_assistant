@@ -15,8 +15,9 @@ async def tasks_list(request: Request) -> Any:
     res = await _run(lambda: tasks.list_tasks(
         _q(request, "status") or "active", _q(request, "type"), _q(request, "assignee"), None, _q(request, "q"),
         _q(request, "due_from"), _q(request, "due_to"), _optbool(request, "needs_confirm"), _q(request, "source"),
-        _int(request, "limit", 50), _int(request, "offset", 0), _int(request, "conversation_id", 0) or None, False))
-    res["stats"] = await _run(tasks.admin_stats)
+        _int(request, "limit", 50), _int(request, "offset", 0), _int(request, "conversation_id", 0) or None, False,
+        _q(request, "scope")))
+    res["stats"] = await _run(tasks.admin_stats, _q(request, "scope"))
     return res
 
 

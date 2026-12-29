@@ -1,6 +1,6 @@
 /* Công việc, nhắc việc và hàng đợi gửi tin. */
 import {
-  $, api, closeModal, confirmBox, debounce, fail, fmtDateTime, fromLocalInput, h, openModal, qs,
+  $, api, closeModal, confirmBox, debounce, fail, fmtDateTime, fromLocalInput, h, isAdmin, openModal, qs,
   toLocalInput, toast,
 } from "../core.js";
 import { messageDetail } from "./messages.js";
@@ -30,7 +30,20 @@ const OUTBOX_STATUS = {
   failed: ["Lỗi", "danger"], cancelled: ["Đã huỷ", ""], expired: ["Quá hạn gửi", ""],
 };
 export const WEEKDAY_OPTS = [[1, "T2"], [2, "T3"], [3, "T4"], [4, "T5"], [5, "T6"], [6, "T7"], [7, "CN"]];
-const taskFilter = { status: "active", type: "", q: "", assignee: "", offset: 0, limit: 50 };
+/* Nhóm việc: [mã, nhãn, loại việc có trong nhóm, loại chọn sẵn khi thêm việc]. Nhóm nào gồm việc nào: tasks/store.py SCOPES */
+const SCOPES = [
+  ["mine", "Việc của tôi", ["sep_can_lam", "nhac_hen"], "sep_can_lam"],
+  ["given", "Việc đã giao", ["giao_viec", "tro_ly_lam", "nhac_hen"], "giao_viec"],
+  ["waiting", "Chờ phản hồi", ["cho_phan_hoi"], "cho_phan_hoi"],
+  ["all", "Tất cả", Object.keys(TASK_TYPE), "giao_viec"],
+];
+const SCOPE_NOTE = {
+  mine: "Việc chờ CEO duyệt, quyết và lịch hẹn cần nhắc CEO.",
+  given: "Việc giao cho nhân viên, cho trợ lý, và lời nhắc gửi vào nhóm.",
+  waiting: "Đang chờ khách, đối tác, ngân hàng trả lời. Người ghi ở cột Người làm là người theo dõi.",
+  all: "Mọi việc trợ lý ghi nhận.",
+};
+const taskFilter = { scope: null, status: "active", type: "", q: "", assignee: "", offset: 0, limit: 50 };
 const outboxFilter = { status: "pending", offset: 0, limit: 50 };
 
 function taskStatusBadge(t) {
@@ -59,6 +72,7 @@ export function pagerFor(box, f, total, reload) {
 
 export async function viewTasks(root) {
   const f = taskFilter;
+  f.scope ??= isAdmin() ? "mine" : "all";
   const statsBox = h("div", { class: "grid cards" });
   const tableBox = h("div", { class: "table-wrap" });
   const pager = h("div", { class: "pager" });
@@ -73,18 +87,37 @@ export async function viewTasks(root) {
       "aria-pressed": f.status === v ? "true" : "false", onclick: () => pick(v) }, l)));
   }
   renderSeg();
+  const scopeBox = h("div", { class: "seg-group", role: "group", "aria-label": "Nhóm việc" });
+  const scopeNote = h("p", { class: "muted small" });
+  const typeSelect = h("select", { onchange: set("type") });
+  const typeField = h("label", { class: "field" }, "Loại", typeSelect);
+  const assigneeInput = h("input", { type: "search", value: f.assignee, placeholder: "tên", oninput: debounce(set("assignee")) });
+  const assigneeField = h("label", { class: "field" }, "Người làm", assigneeInput);
+  const pickScope = (v) => { Object.assign(f, { scope: v, type: "", assignee: "", offset: 0 }); assigneeInput.value = ""; renderScope(); load(); };
+  function renderScope(counts) {
+    scopeBox.replaceChildren(...SCOPES.map(([v, l]) => h("button", { type: "button", class: "btn" + (f.scope === v ? " primary" : ""),
+      "aria-pressed": f.scope === v ? "true" : "false", onclick: () => pickScope(v) },
+    v === "mine" && !isAdmin() ? "Việc của CEO" : l, counts ? h("span", { class: "seg-n" }, counts[v]) : null)));
+    if (counts) return;
+    const types = SCOPES.find(([v]) => v === f.scope)[2];
+    scopeNote.textContent = SCOPE_NOTE[f.scope];
+    typeField.hidden = types.length < 2;
+    assigneeField.hidden = f.scope === "mine";
+    typeSelect.replaceChildren(h("option", { value: "" }, "Tất cả"),
+      ...types.map((v) => h("option", { value: v, selected: v === f.type, title: TASK_TYPE_DESC[v] }, TASK_TYPE[v])));
+  }
+  renderScope();
   const toolbar = h("div", { class: "toolbar" }, seg,
-    h("label", { class: "field" }, "Loại", h("select", { onchange: set("type") }, h("option", { value: "" }, "Tất cả"),
-      Object.entries(TASK_TYPE).map(([v, l]) => h("option", { value: v, selected: v === f.type, title: TASK_TYPE_DESC[v] }, l)))),
-    h("label", { class: "field" }, "Người làm", h("input", { type: "search", value: f.assignee, placeholder: "tên", oninput: debounce(set("assignee")) })),
+    typeField, assigneeField,
     h("label", { class: "field grow" }, "Tìm việc (không cần dấu)",
       h("input", { type: "search", value: f.q, placeholder: "vd: bao gia hoa phat", oninput: debounce(set("q")) })));
 
   root.append(
     h("div", { class: "page-head" }, h("h1", {}, "Công việc & nhắc việc"),
-      h("div", { class: "actions" }, h("button", { class: "btn primary", type: "button", onclick: () => taskForm(null, load) }, "+ Thêm việc"))),
+      h("div", { class: "actions" }, h("button", { class: "btn primary", type: "button", onclick: () => taskForm({ type: SCOPES.find(([v]) => v === f.scope)[3], priority: "normal" }, load) }, "+ Thêm việc"))),
     h("p", { class: "muted" }, "Việc trợ lý ghi nhận từ nhóm Zalo, email và lệnh của CEO. Máy chủ tự nhắc theo hạn (trước hạn, sáng ngày đến hạn), "
       + "báo CEO việc quá hạn, gửi điểm việc buổi sáng và tổng kết cuối ngày. CEO nhắn \"xong #id\", \"dời #id sang thứ 6\" để cập nhật."),
+    scopeBox, scopeNote,
     statsBox,
     h("div", { class: "panel" }, toolbar, tableBox, pager),
     h("div", { class: "spacer" }),
@@ -92,12 +125,13 @@ export async function viewTasks(root) {
 
   async function load() {
     tableBox.replaceChildren(h("div", { class: "empty" }, "Đang tải…"));
-    const params = { type: f.type, q: f.q, assignee: f.assignee, limit: f.limit, offset: f.offset };
+    const params = { scope: f.scope === "all" ? "" : f.scope, type: f.type, q: f.q, assignee: f.assignee, limit: f.limit, offset: f.offset };
     if (f.status === "needs_confirm") Object.assign(params, { status: "active", needs_confirm: 1 });
     else params.status = f.status;
     let data;
     try { data = await api("GET", "/api/tasks" + qs(params)); } catch (e) { fail(e); return; }
     const s = data.stats;
+    renderScope(s.by_scope);
     statsBox.replaceChildren(
       statCard("Đang mở", s.active, "primary", "Chưa xong", () => pick("active"), f.status === "active"),
       statCard("Quá hạn", s.overdue, s.overdue ? "danger" : "ok", "Đã báo CEO sau 30 phút", () => pick("overdue"), f.status === "overdue"),
@@ -109,20 +143,21 @@ export async function viewTasks(root) {
     pagerFor(pager, f, data.total, load);
     if (!data.tasks.length) {
       tableBox.replaceChildren(h("div", { class: "empty" }, f.status === "active" && !f.q && !f.type && !f.assignee
-        ? "Chưa có việc nào đang mở. Trợ lý tự ghi nhận khi sếp giao việc trong nhóm Zalo / email, hoặc bấm “+ Thêm việc”."
+        ? f.scope === "mine" ? "Không có việc nào chờ CEO." : f.scope === "waiting" ? "Không chờ ai trả lời." : "Chưa có việc nào đang mở. Trợ lý tự ghi nhận khi sếp giao việc trong nhóm Zalo / email, hoặc bấm “+ Thêm việc”."
         : "Không có việc nào khớp bộ lọc."));
       return;
     }
     tableBox.replaceChildren(h("table", {},
-      h("thead", {}, h("tr", {}, h("th", {}, "#"), h("th", {}, "Việc"), h("th", {}, "Người làm"), h("th", {}, "Hạn"),
+      h("thead", {}, h("tr", {}, h("th", {}, "#"), h("th", {}, "Việc"), f.scope === "mine" ? null : h("th", {}, "Người làm"), h("th", {}, "Hạn"),
         h("th", {}, "Nhắc"), h("th", {}, "Trạng thái"), h("th", {}))),
       h("tbody", {}, data.tasks.map((t) => h("tr", { class: "clickable", onclick: (e) => { if (!e.target.closest("button")) taskDetail(t.id, load); } },
         h("td", { class: "muted nowrap" }, `#${t.id}`),
         h("td", { class: "subject" },
           h("div", { class: "title" }, t.priority === "high" ? h("span", { class: "badge danger" }, "Gấp") : null, " ", t.title),
+          f.scope === "mine" && t.needs_confirm ? h("span", { class: "badge warn" }, "Cần xác nhận") : null,
           h("div", { class: "preview" }, [TASK_TYPE[t.type] || t.type, TASK_SOURCE[t.source] || t.source,
-            t.conversation ? "nhóm " + t.conversation : null, t.assigner ? "giao bởi " + t.assigner : null].filter(Boolean).join(" · "))),
-        h("td", {}, t.assignee || h("span", { class: "muted" }, "—"),
+            t.conversation ? "nhóm " + t.conversation : null, t.assigner ? (t.type === "sep_can_lam" ? `${t.assigner} trình` : "giao bởi " + t.assigner) : null].filter(Boolean).join(" · "))),
+        f.scope === "mine" ? null : h("td", {}, t.assignee || h("span", { class: "muted" }, "—"),
           t.needs_confirm ? h("div", {}, h("span", { class: "badge warn" }, "Cần xác nhận")) : null),
         h("td", { class: "nowrap" + (t.overdue ? " danger-text" : "") }, t.due_at ? t.due_label : h("span", { class: "muted" }, t.due_text || "—")),
         h("td", { class: "muted nowrap small" }, t.remind_count ? `${t.remind_count} lần` : "",

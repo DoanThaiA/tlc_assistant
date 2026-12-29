@@ -163,10 +163,22 @@ HOTLINE = [
 
 
 def tasks(t: Timeline) -> list[dict]:
-    """Việc đang chờ người ngoài trả lời, cùng khuôn với story.tasks."""
+    """Việc đang chờ người ngoài trả lời, lịch nhắc riêng của CEO; cùng khuôn với story.tasks."""
     wait = lambda title, who, due, made, conv, detail: {  # noqa: E731
         "type": "cho_phan_hoi", "title": title, "assignee": co.name(who), "due": (due, "17:00"), "created": made, "conv": conv, "detail": detail}
+    remind = lambda title, due, made, detail, **kw: {  # noqa: E731
+        "type": "nhac_hen", "title": title, "due": due, "created": made, "detail": detail, **kw}
     return [
+        remind("Đọc lại bài phát biểu khai mạc triển lãm", (0, "17:00"), (-1, "18:20"), "Linh gửi bản thảo, cần góp ý trước khi in."),
+        remind("Gọi lại cho anh Đạt (NPP An Khánh) về đề nghị nâng hạn mức công nợ", (1, "11:00"), (0, "08:40"),
+               "Anh Đạt xin nâng từ 1,5 tỷ lên 2 tỷ, mười hai tháng qua trả đúng hẹn."),
+        remind("Gọi giám đốc chuỗi Sao Mai trước buổi gặp", (2, "16:00"), (-1, "18:22"), "Hỏi trước ý kiến về giá trong hợp đồng khung."),
+        remind("Khám sức khoẻ định kỳ", (4, "07:30"), (-3, "20:05"), "Nhịn ăn sáng, mang theo kết quả lần trước."),
+        remind("Gọi cảm ơn chuỗi Sao Mai đã ký hợp đồng", (-2, "11:00"), (-3, "17:10"), None,
+               events=[(-2, "11:20", "done", "Đã gọi")]),
+        {"type": "sep_can_lam", "assignee": CEO, "title": "Duyệt cho xưởng 2 tăng ca 3 tối", "assigner": co.name("thang"), "due": (-1, "17:00"),
+         "created": (-2, "15:00"), "events": [(-1, "10:15", "done", "Đồng ý, Thắng lập danh sách")]},
+        {"type": "tro_ly_lam", "title": "Tổng hợp công nợ quá hạn của các nhà phân phối gửi anh", "assigner": CEO, "due": (1, "16:00"), "created": (-1, "18:25")},
         wait("Quang Việt báo ngày thông quan lô chip 5050", "son", 2, (-2, "09:30"), GROUP_SX, f"Họ hẹn hàng về {t.dm(8)}, cần ngày chắc chắn."),
         wait("Khu công nghiệp Yên Phong trả lời báo giá 980 triệu", "ha", -2, (-13, "16:05"), GROUP_KD, "Đã gửi báo giá, chưa có phản hồi."),
         wait("Sao Mai gửi ý kiến về hợp đồng khung cả năm", "mai", 3, (-1, "09:45"), GROUP_KD, "Cần trước buổi gặp giám đốc Sao Mai."),

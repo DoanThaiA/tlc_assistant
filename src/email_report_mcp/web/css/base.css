@@ -280,6 +280,7 @@ button.badge { border: 0; cursor: pointer; font-family: inherit; }
 .seg-group .btn { border-color: transparent; background: transparent; color: var(--muted); }
 .seg-group .btn:hover { background: var(--panel); color: var(--text); }
 .seg-group .btn.primary { background: var(--panel); color: var(--text); border-color: var(--line); box-shadow: var(--shadow-sm); filter: none; }
+.seg-group + p.muted { margin-top: 8px; }
 
 /* ---------- Form ---------- */
 input, select, textarea {

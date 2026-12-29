@@ -13,7 +13,7 @@ from . import ceo_life, daily, external, more, story
 from .timeline import Timeline
 
 MARK = "demo_seed"   # dấu trong app_settings: chỉ CSDL có dấu này mới được xoá để nạp lại
-VERSION = 6         # tăng khi dữ liệu mẫu đổi cấu trúc: CSDL demo cũ sẽ được nạp lại
+VERSION = 7         # tăng khi dữ liệu mẫu đổi cấu trúc: CSDL demo cũ sẽ được nạp lại
 
 
 def _emails(t: Timeline, biz: daily.Business, drop: str) -> tuple[dict[tuple[str, date], int], dict[str, int]]:
